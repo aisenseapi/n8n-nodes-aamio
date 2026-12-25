@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-aamio",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Send a signed, encrypted alert or ask an aamio contact for a reply in n8n.",
   "author": {
     "name": "AI SENSE AS",

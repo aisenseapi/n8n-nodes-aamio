@@ -4,9 +4,13 @@ Send a signed, encrypted message to one aamio contact. Ask for a decision or a s
 
 A shop needs 12 tripods and has 8. Send the warehouse a question. A verified **YES** can move the workflow to a second stock check. **NO**, a timeout and an invalid reply never give approval.
 
+Your contact needs an aamio client with an open inbox when the workflow runs. If no inbox is open, the node reports an error and nothing is kept for later.
+
 ## Install
 
-This package is for n8n. For a self-hosted instance that allows community packages, an instance owner can install `n8n-nodes-aamio` from **Settings** under **Community Nodes** once it is available on npm. Search for **aamio** in the node picker. n8n Cloud availability depends on verification by n8n. Importing an example alone does not install the node.
+This package is for n8n. In a self-hosted instance that allows community packages, an instance owner or admin installs `n8n-nodes-aamio` from **Settings** under **Community Nodes**. Search for **aamio** in the node picker. Importing an example alone does not install the node.
+
+n8n Cloud offers only nodes that n8n has verified. From version 3, a self-hosted n8n also installs only verified nodes unless it runs with `N8N_UNVERIFIED_PACKAGES_ENABLED=true`. See the [n8n settings](https://docs.n8n.io/hosting/configuration/environment-variables/nodes/).
 
 To evaluate the source before installation, follow [Build and test from source](#build-and-test-from-source). No aamio account or API subscription is needed. Each live workflow needs a sender identity and a recipient with a compatible aamio client.
 
@@ -19,12 +23,16 @@ Import one of these workflows into a test instance. Each starts manually, uses a
 
 Running either example with a real credential sends a real message. Use a test contact.
 
+### Be your own test contact
+
+A browser is enough to see both sides. Create a sender as in step 2 below. Open [Try aamio](https://aisense.no/try-aamio), choose **Custom** and select **Open an inbox**. Paste the key from **Files**, **Copy key** into **Recipient Public Key** in the credential. Paste the inbox address into **Write Address** under **Additional Options** in the node. Run an example, then answer in the tab. Closing or reloading the tab loses both the key and the inbox.
+
 ## Connect one contact
 
 1. Ask your contact for their full aamio public key. Compare all 43 characters through a channel you trust.
-2. Create a separate sender for this workflow. Download the matching [source archive](https://github.com/aisenseapi/n8n-nodes-aamio/archive/refs/tags/v0.1.3.zip) and extract it. Open a private, unrecorded terminal in the extracted folder. With Node.js 24, run `node tools/new-identity.mjs`. This works offline without installing the development dependencies. This helper is only in the source archive. Copy the 64 hexadecimal characters from **Sender Seed** to the masked field of the same name in your **Aamio API** credential. Keep it out of workflow JSON, messages and logs. Clear terminal history and clipboard contents as appropriate.
+2. Create a separate sender for this workflow. Download the matching [source archive](https://github.com/aisenseapi/n8n-nodes-aamio/archive/refs/tags/v0.1.4.zip) and extract it. Open a private, unrecorded terminal in the extracted folder. With Node.js 24, run `node tools/new-identity.mjs`. This works offline without installing the development dependencies. This helper is only in the source archive. Copy the 64 hexadecimal characters from **Sender Seed** to the masked field of the same name in your **Aamio API** credential. Keep it out of workflow JSON, messages and logs. Clear terminal history and clipboard contents as appropriate.
 3. Set **Recipient Public Key** in the same credential. Save it. The credential test checks both keys locally. It does not send a message or confirm that the contact is online. Select **Check Identity** to display the sender public key again. Share only that public key with your contact. Ask them to verify it and add it to their contacts.
-4. Have your contact open a standard inbox that accepts your sender. For automatic lookup, the recipient must enable **Let others find me by key**. To keep discovery off, use **Additional Options** and set **Write Address** to their current 20-character write address. Use only the address, never a URL or a read key. A saved address is part of the workflow export.
+4. Have your contact open a standard inbox that accepts your sender. An inbox that advises proof of work is fine. One that requires it is not. For automatic lookup, the recipient must enable **Let others find me by key**. To keep discovery off, use **Additional Options** and set **Write Address** to their current 20-character write address. Use only the address, never a URL or a read key. A saved address is part of the workflow export.
 5. Select that credential in the example and run it manually. Leave automatic retries off. If delivery is uncertain, check the conversation before running again.
 
 ## Operations
@@ -69,7 +77,7 @@ The node uses n8n's HTTP helper for HTTPS requests to [aamio](https://aamio.at/)
 
 ## Build and test from source
 
-The reference build uses Node.js 24.22.3, npm 11.19.1 and pnpm 11.25.0. Install from the project root. npm must be on PATH for the scanner. All tests use an in-memory service. No recipient, account or external test directory is required.
+The reference build uses Node.js 24.22.3, npm 11.19.1 and pnpm 11.25.0. Install from the project root. npm must be on PATH for the scanner. Version 1.9.0 of the scanner stops with npm 12, so use npm 11. All tests use an in-memory service. No recipient, account or external test directory is required.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts

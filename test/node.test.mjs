@@ -228,6 +228,29 @@ test('automatic lookup still rejects a closed or nearly expired destination befo
     assert.ok(!f.requests.some(delivered));
   }
 });
+// Advice lets every message in (https://aamio.at/api.md, "A gate has two buckets"). Try aamio in a browser opens such an inbox.
+for (const gate of [{advise:{pow:{bits:16,covers:1}}},{advise:{pow:{bits:16,covers:1}},require:{}}]) {
+  test('an inbox that only advises work takes the question and gives a verified answer: '+JSON.stringify(gate),async()=>{
+    const f=await testService();
+    f.service.gates.set(f.recipient.w,gate);
+    f.control.before=async r=>{if(poll(r))await f.reply(tagText);};
+    const result=await f.run();
+    assert.equal(result.status,'answered');assert.equal(result.approved,true);assert.equal(result.replyVerified,true);cleaned(f);
+    assert.ok(f.requests.every(r=>!Object.keys(r.headers).some(h=>h.toLowerCase()==='x-work')));
+    assert.equal((await f.run({operation:'send'})).status,'sent');
+  });
+}
+test('a required or unknown condition stops before a reply inbox is opened or anything is sent',async()=>{
+  for(const gate of [{require:{pow:{bits:8,covers:1}}},{require:{per_key:1}},{advise:{pow:{bits:16,covers:1}},require:{per_key:1}},
+    {later:{pow:{bits:8}}},{advise:{pow:{bits:16}},later:{}},{require:true},{require:['pow']},{advise:'pow'}]){
+    const f=await testService();
+    f.service.gates.set(f.recipient.w,gate);
+    // Fail at once if the node goes past the door, instead of waiting for an answer.
+    f.control.before=r=>{assert.equal(r.method,'GET');};
+    for(const operation of ['ask','send']) await assert.rejects(f.run({operation}),/without extra delivery conditions/,JSON.stringify(gate));
+    assert.deepEqual(f.requests.map(r=>r.method),['GET','GET']);
+  }
+});
 test('stop cancels a read, not the final DELETE',async()=>{
   const f=await testService(),controller=new AbortController();
   f.control.before=async r=>{if(poll(r))controller.abort();};

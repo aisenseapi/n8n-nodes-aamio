@@ -108,7 +108,11 @@ async function destination(request: Request, partner: string, supplied: string) 
   // A POST to a missing inbox can open a new one. Reject stale addresses first.
   const gate = await request('GET', w + '/gate');
   if (gate.secondsLeft !== undefined && (!integer(gate.secondsLeft) || gate.secondsLeft <= 1)) throw noRoute();
-  if (Object.keys(gate.data).length) throw new UserError('Use a regular inbox without extra delivery conditions.');
+  // Advice never keeps a message out, so only a required condition does. Stop at anything newer than this node.
+  const { require: required = {}, advise = {}, ...unknown } = gate.data;
+  if (!row(required) || !row(advise) || Object.keys(required).length || Object.keys(unknown).length) {
+    throw new UserError('Use a regular inbox without extra delivery conditions.');
+  }
   return w;
 }
 

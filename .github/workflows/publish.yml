@@ -1,4 +1,4 @@
-name: Check and stage npm package
+name: Check and publish npm package
 
 on:
   push:
@@ -6,8 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      stage_for_approval:
-        description: Stage a tagged version for separate npm approval
+      publish:
+        description: Publish a tagged version to npm when a person has approved the run
         type: boolean
         required: true
         default: false
@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       version: ${{ steps.package.outputs.version }}
-      can_stage: ${{ steps.package.outputs.can_stage }}
+      can_publish: ${{ steps.package.outputs.can_publish }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -53,7 +53,7 @@ jobs:
           AAMIO_PACKAGE_DIR="$PWD/.packed/package" npm test
           sha256sum "$archive" | tee SHA256SUMS
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "can_stage=$(node -p "require('./package.json').private === undefined")" >> "$GITHUB_OUTPUT"
+          echo "can_publish=$(node -p "require('./package.json').private === undefined")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: npm-package
@@ -63,14 +63,14 @@ jobs:
             n8n-nodes-aamio-*.tgz
             SHA256SUMS
 
-  stage:
+  publish:
     needs: check
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      inputs.stage_for_approval &&
+      inputs.publish &&
       github.repository == 'aisenseapi/n8n-nodes-aamio' &&
       github.ref == format('refs/tags/v{0}', needs.check.outputs.version) &&
-      needs.check.outputs.can_stage == 'true'
+      needs.check.outputs.can_publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: npm-stage
@@ -90,10 +90,9 @@ jobs:
         run: |
           test "$(npm --version)" = 11.19.1
           sha256sum --check SHA256SUMS
-      - name: Stage with provenance for separate approval in npm
+      - name: Publish with provenance
+        # npm trusts this workflow in this environment, so no token is stored. A person approves every run here on GitHub.
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
           VERSION: ${{ needs.check.outputs.version }}
         run: |
-          test -n "$NODE_AUTH_TOKEN"
-          npm stage publish "./n8n-nodes-aamio-$VERSION.tgz" --access public --provenance --ignore-scripts
+          npm publish "./n8n-nodes-aamio-$VERSION.tgz" --access public --provenance --ignore-scripts
