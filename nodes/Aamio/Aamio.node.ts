@@ -1,4 +1,4 @@
-import type { ICredentialTestFunction, IExecuteFunctions, INodeExecutionData, INodeType, INodeTypeDescription } from 'n8n-workflow';
+import type { IExecuteFunctions, INodeExecutionData, INodeType, INodeTypeDescription } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 import { exchange, identity, UserError } from './exchange';
 
@@ -15,7 +15,7 @@ export class Aamio implements INodeType {
     defaults: { name: 'aamio' },
     inputs: [NodeConnectionTypes.Main],
     outputs: [NodeConnectionTypes.Main],
-    credentials: [{ name: 'aamioApi', required: true, testedBy: 'checkIdentity' }],
+    credentials: [{ name: 'aamioApi', required: true }],
     properties: [
       {
         displayName: 'Operation', name: 'operation', type: 'options', noDataExpression: true,
@@ -59,18 +59,6 @@ export class Aamio implements INodeType {
       },
     ],
   };
-
-  methods = { credentialTest: {
-    checkIdentity: (async function (credential) {
-      const { privateKey, recipient } = credential.data ?? {};
-      try {
-        const sender = identity(privateKey, recipient);
-        return { status: 'OK', message: 'Local check passed. Sender public key ' + sender.keys.public };
-      } catch (e) {
-        return { status: 'Error', message: e instanceof UserError ? e.message : 'Check the credential.' };
-      }
-    }) satisfies ICredentialTestFunction,
-  } };
 
   async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
     const outputs: INodeExecutionData[] = [];

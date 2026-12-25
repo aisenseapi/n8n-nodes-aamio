@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Keys, hex, threadSigningInput, sha256hex } from 'aamio';
-import { testService, context, node, loadFromCore } from './fixtures.mjs';
+import { createRequire } from 'node:module';
+import { testService, context, node, credential, loadFromCore } from './fixtures.mjs';
 
 const poll = req => req.url.includes('/wait/');
 const delivered = req => req.method==='POST' && !req.url.includes('/p/lookup');
@@ -10,15 +11,12 @@ const cleaned = f => {
   assert.deepEqual([...f.service.threads.keys()], [f.recipient.w]);
   assert.equal(f.requests.filter(r=>r.method==='DELETE').length, 1);
 };
-test('the package loads with n8n-core and exposes an offline credential check', async () => {
+test('the package loads with n8n-core and checks an identity offline', async () => {
   const {nodeType,credential,httpRequest} = await loadFromCore();
   const f = await testService();
   assert.equal(nodeType.description.name,'aamio');
   assert.equal(credential.properties[0].typeOptions.password,true);
   assert.equal(typeof httpRequest,'function');
-  const result = await nodeType.methods.credentialTest.checkIdentity({data:f.creds});
-  assert.equal(result.status,'OK');
-  assert.ok(result.message.includes(f.sender.public));
   const [[out]]=await nodeType.execute.call(context(f.creds,{operation:'identity'},f.http));
   assert.deepEqual(out.json,{senderPublicKey:f.sender.public});
   assert.equal(f.requests.length,0);
@@ -27,12 +25,27 @@ test('the package loads with n8n-core and exposes an offline credential check', 
 test('invalid, self and unusable keys fail before any request', async()=>{
   const f=await testService();
   for(const [field,value] of [['privateKey','x'.repeat(64)],['recipient','short'],['recipient',f.sender.public],['recipient','A'.repeat(43)]]) {
-    const result=await node.methods.credentialTest.checkIdentity({data:{...f.creds,[field]:value}});
-    assert.equal(result.status,'Error');
+    const creds={...f.creds,[field]:value};
+    let real;
+    await assert.rejects(node.execute.call(context(creds,{operation:'identity'},f.http)),e=>{ real=e.message; return true; });
+    // The credential test stops with the same words as a run.
+    await assert.rejects(credential.authenticate(creds,{url:'/health'}),e=>e.message===real);
   }
   for (const changes of [{waitSeconds:1},{waitSeconds:301},{waitSeconds:20.2},{message:' '},{message:'?'.repeat(5601)},
     {operation:'bad'},{replyType:'other'},{options:{address:'https://evil.invalid'}}]) await assert.rejects(f.run(changes));
   assert.equal(f.requests.length,0);
+});
+
+test('the credential test asks only if the service answers, and never sends a key',async()=>{
+  const f=await testService();
+  assert.deepEqual(credential.test,{request:{baseURL:'https://aamio.at',url:'/health',method:'GET'}});
+  const request={...credential.test.request,headers:{accept:'application/json'}}, before=structuredClone(request);
+  assert.deepEqual(await credential.authenticate(f.creds,request),before);
+  // n8n adds no field of its own to the two keys.
+  const { injectDomainRestrictionFields } = createRequire(import.meta.url)('n8n-workflow');
+  assert.deepEqual(injectDomainRestrictionFields(credential).map(p=>p.name),['privateKey','recipient']);
+  assert.equal(node.methods,undefined);
+  assert.ok(node.description.credentials.every(c=>!c.testedBy));
 });
 
 test('encrypted alert has no reply address, plaintext, seed or read key on the wire',async()=>{

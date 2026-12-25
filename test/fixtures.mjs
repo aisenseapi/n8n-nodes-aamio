@@ -6,8 +6,10 @@ import { Aamio, Keys, hex } from 'aamio';
 
 const packageDir = resolve(process.env.AAMIO_PACKAGE_DIR || fileURLToPath(new URL('../',import.meta.url)));
 const { Aamio: NodeType } = createRequire(import.meta.url)(join(packageDir,'dist/nodes/Aamio/Aamio.node.js'));
+const { AamioApi } = createRequire(import.meta.url)(join(packageDir,'dist/credentials/AamioApi.credentials.js'));
 
 export const node = new NodeType();
+export const credential = new AamioApi();
 export const desc = { type: 'n8n-nodes-aamio.aamio', typeVersion: 1, name: 'aamio',
   id: 'stock-alert', position: [240, 200], parameters: {} };
 

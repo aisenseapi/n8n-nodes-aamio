@@ -1,4 +1,5 @@
-import type { ICredentialType, INodeProperties } from 'n8n-workflow';
+import type { ICredentialDataDecryptedObject, ICredentialTestRequest, ICredentialType, IHttpRequestOptions, INodeProperties } from 'n8n-workflow';
+import { identity } from '../nodes/Aamio/exchange';
 
 export class AamioApi implements ICredentialType {
   name = 'aamioApi';
@@ -24,4 +25,21 @@ export class AamioApi implements ICredentialType {
       description: 'The full 43-character aamio key you confirmed with the recipient',
     },
   ];
+
+  // This credential signs aamio messages. It adds nothing to HTTP requests, so n8n need not ask where to allow it.
+  hideDomainRestrictionFields = true;
+
+  // n8n calls this before the test request. Both keys are checked here, and neither is added to the request.
+  async authenticate(credentials: ICredentialDataDecryptedObject, request: IHttpRequestOptions) {
+    identity(credentials.privateKey, credentials.recipient);
+    return request;
+  }
+
+  test: ICredentialTestRequest = {
+    request: {
+      baseURL: 'https://aamio.at',
+      url: '/health',
+      method: 'GET',
+    },
+  };
 }
