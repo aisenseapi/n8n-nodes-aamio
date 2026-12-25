@@ -1,0 +1,74 @@
+{
+  "name": "n8n-nodes-aamio",
+  "version": "0.1.3",
+  "description": "Send a signed, encrypted alert or ask an aamio contact for a reply in n8n.",
+  "author": {
+    "name": "AI SENSE AS",
+    "email": "support@aisense.no",
+    "url": "https://aisense.no/"
+  },
+  "license": "MIT",
+  "homepage": "https://aamio.at/",
+  "keywords": [
+    "n8n-community-node-package",
+    "aamio",
+    "encrypted-messaging",
+    "notifications",
+    "approvals"
+  ],
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "files": [
+    "dist",
+    "examples",
+    "README.md",
+    "LICENSE",
+    "LICENSE-TWEETNACL"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node tools/build.mjs",
+    "scan": "scan-community-package .",
+    "test": "node --test test/*.test.mjs",
+    "new-identity": "node tools/new-identity.mjs",
+    "lint": "n8n-node lint",
+    "dev": "npm run build && n8n-node dev",
+    "check:package": "node tools/check-package.mjs"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/AamioApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Aamio/Aamio.node.js"
+    ],
+    "strict": true
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "1.7.4",
+    "@n8n/scan-community-package": "1.9.0",
+    "@types/node": "22.19.11",
+    "aamio": "0.8.18",
+    "esbuild": "0.27.4",
+    "eslint": "9.29.0",
+    "n8n-core": "2.50.19",
+    "n8n-workflow": "2.50.15",
+    "typescript": "5.9.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aisenseapi/n8n-nodes-aamio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aisenseapi/n8n-nodes-aamio/issues"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  }
+}

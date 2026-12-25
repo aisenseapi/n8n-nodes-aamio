@@ -1,0 +1,20 @@
+{
+  "node": "n8n-nodes-aamio.aamio",
+  "nodeVersion": "1.0",
+  "codexVersion": "1.0",
+  "categories": [
+    "Communication"
+  ],
+  "resources": {
+    "credentialDocumentation": [
+      {
+        "url": "https://github.com/aisenseapi/n8n-nodes-aamio#connect-one-contact"
+      }
+    ],
+    "primaryDocumentation": [
+      {
+        "url": "https://github.com/aisenseapi/n8n-nodes-aamio#operations"
+      }
+    ]
+  }
+}

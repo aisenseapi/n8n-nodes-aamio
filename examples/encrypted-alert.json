@@ -1,0 +1,63 @@
+{
+  "name": "Send an encrypted stock alert with aamio",
+  "nodes": [
+    {
+      "id": "fa76426b-a527-4ce3-8c19-3452ef4986c8",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "f3940ff6-f45e-413c-9009-9f49c0836442",
+      "name": "Send stock alert",
+      "type": "n8n-nodes-aamio.aamio",
+      "typeVersion": 1,
+      "position": [
+        260,
+        240
+      ],
+      "parameters": {
+        "operation": "send",
+        "message": "Stock alert. We have 8 tripods for an order of 12. We need 4 more.",
+        "options": {}
+      }
+    },
+    {
+      "id": "834e65ac-21b7-48f3-9aba-17eaff8d0d85",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -100
+      ],
+      "parameters": {
+        "content": "## Send a private stock alert\n1. Select your Aamio API credential in **Send stock alert**.\n2. Use a test contact with an open, discoverable inbox or fill in **Write Address** under **Additional Options**.\n3. Run once. This sends a real message.\n\nCheck the message on the recipient's device. The sent status confirms acceptance by aamio. No reply is requested.",
+        "height": 260,
+        "width": 610
+      }
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Send stock alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

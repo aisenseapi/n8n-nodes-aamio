@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.tgz
+*.log
+.env*
+.agent-state/
+.claude/
+.codex/
+.antigravity/
+.npmrc
+artifacts/
+.pnpm-store/
+coverage/
+.DS_Store
+.packed/
+SHA256SUMS

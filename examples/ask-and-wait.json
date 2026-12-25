@@ -1,0 +1,150 @@
+{
+  "name": "Ask a warehouse for a decision with aamio",
+  "nodes": [
+    {
+      "id": "e71edbe6-a8c6-410b-9dd7-e13a399bf380",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "f1abdc32-bee1-4e8b-ab34-1f8751df272e",
+      "name": "Ask the warehouse",
+      "type": "n8n-nodes-aamio.aamio",
+      "typeVersion": 1,
+      "position": [
+        260,
+        240
+      ],
+      "parameters": {
+        "operation": "ask",
+        "message": "We are four tripods short. Should we check the second warehouse?",
+        "replyType": "decision",
+        "waitSeconds": 120,
+        "options": {}
+      }
+    },
+    {
+      "id": "c39b6991-3852-43a9-a1dc-bbd1eef4f8bb",
+      "name": "Verified YES?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "83ac9a82-ccfc-41e9-a6a8-1af83ee54de5",
+              "leftValue": "={{ $json.status === 'answered' && $json.replyVerified === true && $json.approved === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d0052387-ad9d-4b4b-ab7a-f740de7dc688",
+      "name": "Approved for a stock check",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        790,
+        130
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "b292d80c-8651-4b5e-8abf-834d84d334be",
+      "name": "No approval",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        790,
+        370
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "75ced9b1-63d4-4c1a-849c-75b735bc2232",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -100
+      ],
+      "parameters": {
+        "content": "## Ask before continuing\n1. Select your Aamio API credential in **Ask the warehouse**.\n2. Use a test contact with an open, discoverable inbox or fill in **Write Address** under **Additional Options**.\n3. Run once. This sends a real message.\n\nReply in the same chat before the deadline in the question. Use its six characters, a space and your answer. Only a verified YES in Yes or No mode takes the top path. Neither path changes stock.",
+        "height": 260,
+        "width": 610
+      }
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Ask the warehouse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the warehouse": {
+      "main": [
+        [
+          {
+            "node": "Verified YES?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified YES?": {
+      "main": [
+        [
+          {
+            "node": "Approved for a stock check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

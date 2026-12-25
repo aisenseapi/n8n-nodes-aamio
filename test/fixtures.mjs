@@ -1,0 +1,67 @@
+import { fileURLToPath } from 'node:url';
+import { FakeAamio } from './fake-aamio.mjs';
+import { join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { Aamio, Keys, hex } from 'aamio';
+
+const packageDir = resolve(process.env.AAMIO_PACKAGE_DIR || fileURLToPath(new URL('../',import.meta.url)));
+const { Aamio: NodeType } = createRequire(import.meta.url)(join(packageDir,'dist/nodes/Aamio/Aamio.node.js'));
+
+export const node = new NodeType();
+export const desc = { type: 'n8n-nodes-aamio.aamio', typeVersion: 1, name: 'aamio',
+  id: 'stock-alert', position: [240, 200], parameters: {} };
+
+export function context(creds, input, httpRequest, { signal, soft = false } = {}) {
+  const rows = Array.isArray(input) ? input : [input];
+  return {
+    getCredentials: async () => creds,
+    getInputData: () => rows.map(() => ({ json: {} })),
+    getNodeParameter: (name,i,fallback) => rows[i][name] ?? fallback,
+    getNode: () => desc, continueOnFail: () => soft, getExecutionCancelSignal: () => signal,
+    helpers: { httpRequest },
+  };
+}
+
+export async function testService() {
+  const service = new FakeAamio({ now: Math.floor(Date.now()/1000) });
+  const sender = Keys.generate(), keys = Keys.generate();
+  const peer = new Aamio({ keys, fetch: service.fetch });
+  const recipient = await peer.open({ allow: [sender.public] });
+  const creds = { privateKey: hex(sender.seed), recipient: keys.public };
+  const requests = [];
+  const control = { before: null, after: null };
+  const http = async options => {
+    requests.push(options);
+    const { url, method, headers, body } = options;
+    const replacement = await control.before?.(options);
+    if (replacement) return replacement;
+    const raw = await service.fetch(url, { method, headers, body });
+    const res = { statusCode: raw.status, body: await raw.text(), headers: Object.fromEntries(raw.headers) };
+    return await control.after?.(options, res) ?? res;
+  };
+  const question = async () => (await peer.read(recipient)).messages.at(-1).json;
+  const reply = async (body, encrypted = true) => {
+    const q = await question();
+    const tag = q.reply_to.slice(0,6).toUpperCase();
+    return peer.send(q.reply_to, typeof body === 'function' ? body(tag) : body,
+      { sign: true, encryptTo: encrypted ? sender.public : null });
+  };
+  const run = async (changes = {}, flags) => {
+    const op = { operation: 'ask', message: 'Need four tripods?', options: { address: recipient.w }, ...changes };
+    const [[out]] = await node.execute.call(context(creds, op, http, flags));
+    return out.json;
+  };
+  return { node, service, sender, keys, peer, recipient, creds, http, control, requests, question, reply, run };
+}
+
+// Optional n8n-core fixture. Use the same loader and HTTP helper as the editor.
+export async function loadFromCore(dir = packageDir) {
+  const require = createRequire(import.meta.url);
+  const { PackageDirectoryLoader } = require('n8n-core');
+  const loader = new PackageDirectoryLoader(dir);
+  await loader.loadAll();
+  const { getRequestHelperFunctions } = require(join(require.resolve('n8n-core'), '..',
+    'execution-engine/node-execution-context/utils/request-helpers/factory.js'));
+  return { nodeType: loader.nodeTypes.aamio.type, credential: loader.credentialTypes.aamioApi.type,
+    httpRequest: getRequestHelperFunctions({},desc,{}).httpRequest };
+}
