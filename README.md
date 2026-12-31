@@ -8,9 +8,7 @@ Your contact needs an aamio client with an open inbox when the workflow runs. If
 
 ## Install
 
-This package is for n8n. In a self-hosted instance that allows community packages, an instance owner or admin installs `n8n-nodes-aamio` from **Settings** under **Community Nodes**. Search for **aamio** in the node picker. Importing an example alone does not install the node.
-
-n8n Cloud offers only nodes that n8n has verified. From version 3, a self-hosted n8n also installs only verified nodes unless it runs with `N8N_UNVERIFIED_PACKAGES_ENABLED=true`. See the [n8n settings](https://docs.n8n.io/hosting/configuration/environment-variables/nodes/).
+n8n has verified the node, so you can install it from inside n8n, in n8n Cloud or in an n8n you host yourself. An owner or admin searches for **aamio** in the nodes panel, opens it and selects **Install node**. Importing an example alone does not install the node.
 
 To evaluate the source before installation, follow [Build and test from source](#build-and-test-from-source). No aamio account or API subscription is needed. Each live workflow needs a sender identity and a recipient with a compatible aamio client.
 
