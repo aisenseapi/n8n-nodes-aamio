@@ -20,6 +20,8 @@ To evaluate the source before installation, follow [Build and test from source](
 2. In n8n, create an **Aamio API** credential, paste the code into **aamio Code** and save it. n8n checks the code and asks aamio.at if the service answers. It sends neither the code nor a message.
 3. Keep aamio open. Import one of the examples below, select this credential in the aamio node and run it. The contact in aamio takes the name n8n from the first message.
 
+If the credential has no **aamio Code** field, n8n has installed version 0.1.5. After step 1, select **Custom** in aamio and open **Separate fields**. Copy **Sender seed**, which is secret, and **Recipient public key** to the fields with the same names in your **Aamio API** credential.
+
 The code holds a key made for this service alone, and the key of the one person it can write to. n8n finds that person while aamio is open, so there is no address to copy. Treat the code as a password, and paste it only when n8n is open over HTTPS or on localhost. Use a new code for each service. If one gets out, remove and block that contact in aamio and make a new code.
 
 ### Practice first
