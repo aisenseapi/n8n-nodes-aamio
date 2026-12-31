@@ -61,7 +61,8 @@ async function execute(action,answer) {
 }
 
 test('the editor shows each operation name instead of its internal value',()=>{
-  const options=nodeType.description.properties.find(p=>p.name==='operation').options;
+  const options=nodeType.description.properties.filter(p=>p.name==='operation').flatMap(p=>p.options);
+  assert.equal(options.length,9);
   const types={
     getByNameAndVersion(){return nodeType},
     getByName(){return nodeType},
@@ -117,6 +118,13 @@ test('manual question example uses the n8n expression engine and only routes ver
   assert.equal(evaluate(yes),true);
   for(const other of [await execute(action,'NO'),{...yes,replyVerified:false},{...yes,approved:'true'},
     {...yes,approved:null},{...yes,status:'timeout'},{status:'error'},{}]) assert.equal(evaluate(other),false);
+  // The steps after this one are real, so practice must always take the lower path.
+  assert.match(instructions,/PRACTICE/);
+  for(const replyType of ['decision','text']){
+    const [[out]]=await nodeType.execute.call(context({connectSecret:'PRACTICE'},{...action.parameters,replyType},()=>{throw Error('Nothing may be sent.');}));
+    assert.equal(out.json.status,'practice');
+    assert.equal(evaluate(out.json),false);
+  }
 });
 
 test('the local sender helper and Check Identity agree without sending any data', async()=>{

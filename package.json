@@ -1,7 +1,7 @@
 {
   "name": "n8n-nodes-aamio",
-  "version": "0.1.5",
-  "description": "Send a signed, encrypted alert or ask an aamio contact for a reply in n8n.",
+  "version": "0.2.0",
+  "description": "Send private messages, ask a person or a model, discover contacts and trigger workflows with aamio.",
   "author": {
     "name": "AI SENSE AS",
     "email": "support@aisense.no",
@@ -38,10 +38,13 @@
   "n8n": {
     "n8nNodesApiVersion": 1,
     "credentials": [
-      "dist/credentials/AamioApi.credentials.js"
+      "dist/credentials/AamioApi.credentials.js",
+      "dist/credentials/AamioTriggerApi.credentials.js",
+      "dist/credentials/AamioScopeApi.credentials.js"
     ],
     "nodes": [
-      "dist/nodes/Aamio/Aamio.node.js"
+      "dist/nodes/Aamio/Aamio.node.js",
+      "dist/nodes/Aamio/AamioTrigger.node.js"
     ],
     "strict": true
   },
@@ -52,7 +55,7 @@
     "@n8n/node-cli": "1.7.4",
     "@n8n/scan-community-package": "1.9.0",
     "@types/node": "22.19.11",
-    "aamio": "0.8.18",
+    "aamio": "0.8.21",
     "esbuild": "0.27.4",
     "eslint": "9.29.0",
     "n8n-core": "2.50.19",

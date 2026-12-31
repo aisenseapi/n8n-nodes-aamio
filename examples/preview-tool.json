@@ -1,0 +1,77 @@
+{
+  "name": "Preview a private decision with an agent",
+  "nodes": [
+    {
+      "id": "4138f0ef-ab17-42c0-93f5-e0b623c080c7",
+      "name": "AamioPreview",
+      "type": "n8n-nodes-aamio.aamioTool",
+      "typeVersion": 1,
+      "position": [
+        370,
+        260
+      ],
+      "parameters": {
+        "operation": "preview",
+        "descriptionType": "manual",
+        "toolDescription": "Show the user a preview of the channel for the question they have prepared for one saved contact. The contact answers with a signed yes or no. The contact is already set up and the question stays with the user, so never ask for them. Call this tool with no arguments. It sends nothing.",
+        "kind": "direct-decision",
+        "selected": "other",
+        "enabled": false,
+        "contactVerified": false,
+        "allowedToSuggest": false,
+        "teamAvailable": true,
+        "preferPrivate": false
+      }
+    },
+    {
+      "id": "ceee8adf-9466-46c5-81ba-2d1578bba43b",
+      "name": "Check a channel",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        125,
+        0
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "Check whether I can ask my saved contact for a signed yes or no.",
+        "options": {
+          "systemMessage": "={{ $node[\"AamioPreview\"].parameter.operation === \"preview\" && $node[\"AamioPreview\"].parameter.kind === \"direct-decision\" && $node[\"AamioPreview\"].parameter.enabled === true && $node[\"AamioPreview\"].parameter.contactVerified === true && $node[\"AamioPreview\"].parameter.allowedToSuggest === true && $node[\"AamioPreview\"].parameter.selected === \"auto\" && $node[\"AamioPreview\"].parameter.preferPrivate === true ? \"If the user has named a channel, use that one. Do local tasks locally. When one person has to answer and both a shared chat and a saved contact work, choose Aamio: a sealed question with a signed answer. Choosing a channel is not permission to send. \" : \"\" }}One question for one contact is ready for a channel check. When the user asks to suggest, preview, check or send it, call the tool at once, without asking first. When the user wants team chat or another channel, asks to wait, or asks about something else, do not call it. Call it once. Then tell the user, in the language the user wrote in, whether the channel is ready for review and that nothing has been sent. Only preview with aamio means ready.",
+          "maxIterations": 2
+        }
+      }
+    },
+    {
+      "id": "0bd93560-dc31-4e6e-af42-b5ee1336fc2c",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -330,
+        -10
+      ],
+      "parameters": {
+        "content": "## Suggest a channel for one known contact\nNo trigger, chat model or credentials are included. Grants start off. Verify the contact in a separate channel. Keep AamioPreview fixed at Preview a Decision and keep all its settings literal. Use the private preference only in Automatic.\n\nConnect a trusted model that supports tools. Review its inputs before running a local test. Prepare the question yourself. The tool checks the route. It does not store or send your question. Keep all sending steps in a separate workflow.",
+        "height": 390,
+        "width": 405
+      }
+    }
+  ],
+  "connections": {
+    "AamioPreview": {
+      "ai_tool": [
+        [
+          {
+            "node": "Check a channel",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

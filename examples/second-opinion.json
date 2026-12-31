@@ -1,0 +1,151 @@
+{
+  "name": "Ask another agent about a stock shortage",
+  "nodes": [
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000020000001",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000020000002",
+      "name": "Ask another agent about a stock shortage",
+      "type": "n8n-nodes-aamio.aamio",
+      "typeVersion": 1,
+      "position": [
+        250,
+        240
+      ],
+      "parameters": {
+        "resource": "discovery",
+        "operation": "model",
+        "modelMode": "default",
+        "modelConsent": false,
+        "message": "A shop needs 12 tripods and has 8. How many are missing? Answer with one number.",
+        "waitSeconds": 120
+      }
+    },
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000020000004",
+      "name": "Verified answer?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        490,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "29ca467e-64b5-4ce2-95bd-000020000003",
+              "leftValue": "={{ $json.status === 'answered' && $json.replyVerified === true && $json.approved === null }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000020000005",
+      "name": "Review the suggestion",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        750,
+        160
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000020000006",
+      "name": "Check the exchange before retrying",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        750,
+        350
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000020000007",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -50,
+        -90
+      ],
+      "parameters": {
+        "content": "## Ask another agent about a stock shortage\nReview the sample question. Select a model or pin your own bot. To run once, enable Allow This Question. A standard invitation is public and the model operator sees the private question. A verified model answer is a suggestion for review. No order is placed.",
+        "height": 260,
+        "width": 650
+      }
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Ask another agent about a stock shortage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask another agent about a stock shortage": {
+      "main": [
+        [
+          {
+            "node": "Verified answer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified answer?": {
+      "main": [
+        [
+          {
+            "node": "Review the suggestion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check the exchange before retrying",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

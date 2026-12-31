@@ -1,0 +1,157 @@
+{
+  "name": "aamio • Verify the guide and use local file slots",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "3aa77849-8532-421f-94dd-629ce8d80ee7",
+      "name": "Manual check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -180,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8734/v1/actions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"action\":\"guide\"}",
+        "options": {
+          "timeout": 240000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "db9c0473-41ff-4df7-8fc7-ed609c71f2f0",
+      "name": "Verify all six guide files",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        60,
+        100
+      ],
+      "notesInFlow": true,
+      "notes": "Requires local companion and Header Auth",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8734/v1/actions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"action\":\"send\",\"slot\":\"field-001\"}",
+        "options": {
+          "timeout": 240000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "db9c0473-41ff-4df7-8fc7-ed609c71f2f1",
+      "name": "Offer approved file",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        60,
+        300
+      ],
+      "notesInFlow": true,
+      "notes": "Connect only after local approval",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8734/v1/actions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"action\":\"receive\",\"slot\":\"field-002\"}",
+        "options": {
+          "timeout": 240000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "db9c0473-41ff-4df7-8fc7-ed609c71f2f2",
+      "name": "Receive expected file",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        60,
+        500
+      ],
+      "notesInFlow": true,
+      "notes": "Start this before the remote sender",
+      "retryOnFail": false
+    },
+    {
+      "name": "Local operator setup",
+      "id": "93375253-4aba-49d1-943a-532238d5da33",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        360,
+        50
+      ],
+      "parameters": {
+        "width": 410,
+        "height": 440,
+        "content": "## Self-hosted, local companion required\nRun actions.py on the same loopback network as this workflow. Attach an HTTP Header Auth credential named Authorization with value Bearer <secret>. Keep secrets outside the workflow.\n\nOnly the manual guide check is wired. The file steps are independent templates for separate roles. Connect one after configuring an approved slot locally. A receive step waits for a new offer from a pinned partner. Start it first. Never connect a file operation directly to a model, message body or public webhook.\n\nA repeated slot returns its recorded outcome. Only act on a successful, fresh result. Investigate unknown outcomes locally. See README.md before use."
+      }
+    }
+  ],
+  "connections": {
+    "Manual check": {
+      "main": [
+        [
+          {
+            "node": "Verify all six guide files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

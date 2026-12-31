@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { FakeAamio } from './fake-aamio.mjs';
 import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
 import { Aamio, Keys, hex } from 'aamio';
 
 const packageDir = resolve(process.env.AAMIO_PACKAGE_DIR || fileURLToPath(new URL('../',import.meta.url)));
@@ -13,10 +14,18 @@ export const credential = new AamioApi();
 export const desc = { type: 'n8n-nodes-aamio.aamio', typeVersion: 1, name: 'aamio',
   id: 'stock-alert', position: [240, 200], parameters: {} };
 
+// Writes a code as "Connect a service" in aamio does: aamio1, then 68 bytes in base32.
+export function aamioCode(seed, person) {
+  const check = createHash('sha256').update('aamio-connect-v1\n' + seed + '\n' + person).digest().subarray(0, 4);
+  const bytes = [...Buffer.from(seed, 'hex'), ...Buffer.from(person, 'base64url'), ...check];
+  const bits = bytes.map(b => b.toString(2).padStart(8, '0')).join('').padEnd(545, '0');
+  return 'aamio1' + bits.match(/.{5}/g).map(b => 'abcdefghijklmnopqrstuvwxyz234567'[parseInt(b, 2)]).join('');
+}
+
 export function context(creds, input, httpRequest, { signal, soft = false } = {}) {
   const rows = Array.isArray(input) ? input : [input];
   return {
-    getCredentials: async () => creds,
+    getCredentials: async (_, i) => Array.isArray(creds) ? creds[i] : creds,
     getInputData: () => rows.map(() => ({ json: {} })),
     getNodeParameter: (name,i,fallback) => rows[i][name] ?? fallback,
     getNode: () => desc, continueOnFail: () => soft, getExecutionCancelSignal: () => signal,
@@ -29,7 +38,15 @@ export async function testService() {
   const sender = Keys.generate(), keys = Keys.generate();
   const peer = new Aamio({ keys, fetch: service.fetch });
   const recipient = await peer.open({ allow: [sender.public] });
-  const creds = { privateKey: hex(sender.seed), recipient: keys.public };
+  const twoKeys = { privateKey: hex(sender.seed), recipient: keys.public };
+  const code = aamioCode(twoKeys.privateKey, twoKeys.recipient);
+  // with-code.test.mjs runs every test in node.test.mjs once more with a code instead of the two keys.
+  const byCode = process.env.AAMIO_TEST_SETUP === 'code';
+  const creds = byCode ? { connectSecret: code } : twoKeys;
+  const hidden = value => {
+    const text = JSON.stringify(value);
+    return ![twoKeys.privateKey, code, code.slice(6, 40), code.slice(-20)].some(secret => text.includes(secret));
+  };
   const requests = [];
   const control = { before: null, after: null };
   const http = async options => {
@@ -53,7 +70,7 @@ export async function testService() {
     const [[out]] = await node.execute.call(context(creds, op, http, flags));
     return out.json;
   };
-  return { node, service, sender, keys, peer, recipient, creds, http, control, requests, question, reply, run };
+  return { node, service, sender, keys, peer, recipient, creds, twoKeys, code, byCode, hidden, http, control, requests, question, reply, run };
 }
 
 // Optional n8n-core fixture. Use the same loader and HTTP helper as the editor.

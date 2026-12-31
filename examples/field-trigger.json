@@ -1,0 +1,122 @@
+{
+  "name": "Route a field event from a sensor or contact",
+  "nodes": [
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000010000001",
+      "name": "Listen for a field event",
+      "type": "n8n-nodes-aamio.aamioTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000010000003",
+      "name": "Signature checked by listener?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "29ca467e-64b5-4ce2-95bd-000010000002",
+              "leftValue": "={{ $json.kind === 'message' && $json.verified === true && $json.evidence === 'listener_checked_signature' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000010000004",
+      "name": "Check the original sensor message locally",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        500,
+        160
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000010000005",
+      "name": "Review a contact invitation",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        500,
+        350
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "29ca467e-64b5-4ce2-95bd-000010000006",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -50,
+        -90
+      ],
+      "parameters": {
+        "content": "## Route a field event from a sensor or contact\nConfigure a Listener Token and send the test webhook URL to your local aamio listener. Set a full sender allowlist there. After the test, set the production URL. The listener forwards metadata only. Store event_id in a unique column before connecting any real side effect. A contact invitation never authorizes a device action.",
+        "height": 260,
+        "width": 650
+      }
+    }
+  ],
+  "connections": {
+    "Listen for a field event": {
+      "main": [
+        [
+          {
+            "node": "Signature checked by listener?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature checked by listener?": {
+      "main": [
+        [
+          {
+            "node": "Check the original sensor message locally",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review a contact invitation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

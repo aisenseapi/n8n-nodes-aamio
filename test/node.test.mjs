@@ -2,11 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Keys, hex, threadSigningInput, sha256hex } from 'aamio';
 import { createRequire } from 'node:module';
-import { testService, context, node, credential, loadFromCore } from './fixtures.mjs';
+import { testService, context, node, credential, loadFromCore, aamioCode } from './fixtures.mjs';
 
 const poll = req => req.url.includes('/wait/');
 const delivered = req => req.method==='POST' && !req.url.includes('/p/lookup');
 const tagText = tag => ({ text: tag+' YES' });
+// With a code the contact only needs to open aamio. An address that was saved by hand can be out of date.
+const notFound = (f, saved) => e => {
+  assert.equal(e.message, !f.byCode ? 'No open inbox. Ask your contact for a fresh write address or enable “Let others find me by key” in aamio.'
+    : saved ? 'This write address is closed. Leave Write Address blank, open aamio, then try again.' : 'Open aamio, then try again.');
+  return true;
+};
 const cleaned = f => {
   assert.deepEqual([...f.service.threads.keys()], [f.recipient.w]);
   assert.equal(f.requests.filter(r=>r.method==='DELETE').length, 1);
@@ -15,7 +21,7 @@ test('the package loads with n8n-core and checks an identity offline', async () 
   const {nodeType,credential,httpRequest} = await loadFromCore();
   const f = await testService();
   assert.equal(nodeType.description.name,'aamio');
-  assert.equal(credential.properties[0].typeOptions.password,true);
+  assert.deepEqual(credential.properties.map(p=>[p.name,p.typeOptions?.password===true]),[['connectSecret',true],['privateKey',true],['recipient',false]]);
   assert.equal(typeof httpRequest,'function');
   const [[out]]=await nodeType.execute.call(context(f.creds,{operation:'identity'},f.http));
   assert.deepEqual(out.json,{senderPublicKey:f.sender.public});
@@ -24,28 +30,32 @@ test('the package loads with n8n-core and checks an identity offline', async () 
 
 test('invalid, self and unusable keys fail before any request', async()=>{
   const f=await testService();
-  for(const [field,value] of [['privateKey','x'.repeat(64)],['recipient','short'],['recipient',f.sender.public],['recipient','A'.repeat(43)]]) {
-    const creds={...f.creds,[field]:value};
+  const {privateKey}=f.twoKeys;
+  for(const data of [{...f.twoKeys,privateKey:'x'.repeat(64)},...['short',f.sender.public,'A'.repeat(43)].map(recipient=>({privateKey,recipient})),
+    ...[f.sender.public,'A'.repeat(43)].map(person=>({connectSecret:aamioCode(privateKey,person)}))]) {
     let real;
-    await assert.rejects(node.execute.call(context(creds,{operation:'identity'},f.http)),e=>{ real=e.message; return true; });
+    await assert.rejects(node.execute.call(context(data,{operation:'send',message:'Hello'},f.http)),e=>{ real=e.message; return true; });
     // The credential test stops with the same words as a run.
-    await assert.rejects(credential.authenticate(creds,{url:'/health'}),e=>e.message===real);
+    await assert.rejects(credential.authenticate(data,{url:'/health'}),e=>e.message===real);
   }
   for (const changes of [{waitSeconds:1},{waitSeconds:301},{waitSeconds:20.2},{message:' '},{message:'?'.repeat(5601)},
     {operation:'bad'},{replyType:'other'},{options:{address:'https://evil.invalid'}}]) await assert.rejects(f.run(changes));
   assert.equal(f.requests.length,0);
 });
 
-test('the credential test asks only if the service answers, and never sends a key',async()=>{
+test('the credential test asks only if the service answers, and never sends a code or a key',async()=>{
   const f=await testService();
   assert.deepEqual(credential.test,{request:{baseURL:'https://aamio.at',url:'/health',method:'GET'}});
   const request={...credential.test.request,headers:{accept:'application/json'}}, before=structuredClone(request);
   assert.deepEqual(await credential.authenticate(f.creds,request),before);
-  // n8n adds no field of its own to the two keys.
+  // n8n adds no field of its own.
   const { injectDomainRestrictionFields } = createRequire(import.meta.url)('n8n-workflow');
-  assert.deepEqual(injectDomainRestrictionFields(credential).map(p=>p.name),['privateKey','recipient']);
-  assert.equal(node.methods,undefined);
-  assert.ok(node.description.credentials.every(c=>!c.testedBy));
+  assert.deepEqual(injectDomainRestrictionFields(credential).map(p=>p.name),['connectSecret','privateKey','recipient']);
+  assert.equal(node.description.credentials.find(c=>c.name==='aamioApi').testedBy,undefined);
+  assert.deepEqual(Object.keys(node.methods.credentialTest),['checkScope']);
+  const local=node.methods.credentialTest.checkScope;
+  assert.equal((await local({data:{scopeSecret:'x'.repeat(32)}})).status,'OK');
+  assert.equal((await local({data:{scopeSecret:'x'.repeat(20)}})).status,'Error');
 });
 
 test('encrypted alert has no reply address, plaintext, seed or read key on the wire',async()=>{
@@ -55,9 +65,10 @@ test('encrypted alert has no reply address, plaintext, seed or read key on the w
   assert.ok(got.verified && got.encrypted && got.checked && got.from===f.sender.public);
   assert.equal(got.json.text,'Tromsø 📦 \n 18°C');
   assert.equal(got.json.reply_to,undefined);
+  assert.equal(got.json.app,'n8n');
   assert.deepEqual(result,{status:'sent',messageHash:got.sha256});
   assert.ok(!JSON.stringify(f.requests).includes('Tromsø'));
-  assert.ok(!JSON.stringify(f.requests).includes(f.creds.privateKey));
+  assert.ok(f.hidden(f.requests));
   assert.ok(f.requests.every(r=>!r.headers['X-Read'] && r.disableFollowRedirect && r.maxRedirects===0 && r.url.startsWith('https://aamio.at/')));
   assert.deepEqual(f.requests.map(r=>r.method),['GET','POST']);
 });
@@ -145,6 +156,7 @@ for (const offset of [0,6,-6,61,-61,121,-121]) {
     const code=incoming.json.reply_to.slice(0,6).toUpperCase();
     assert.ok(incoming.json.text.endsWith('\n\nReply '+code+' YES or '+code+' NO within 120 seconds.'));
     assert.ok(incoming.checked && incoming.verified && incoming.encrypted);
+    assert.equal(incoming.json.app,'n8n');
     cleaned(f);
   });
 }
@@ -235,8 +247,8 @@ test('automatic lookup still rejects a closed or nearly expired destination befo
   for(const left of ['0','1','bad']){
     const f=await testService();
     await f.peer.presence.publish({w:f.recipient.w,ttl:60});
-    f.control.after=(r,res)=>r.url.endsWith('/gate')?{...res,headers:{'x-seconds-left':left}}:undefined;
-    await assert.rejects(f.run({options:{}}),/No open inbox/);
+    f.control.after=(r,res)=>r.url.endsWith('/gate')?{...res,headers:{...res.headers,'x-seconds-left':left}}:undefined;
+    await assert.rejects(f.run({options:{}}),notFound(f));
     assert.deepEqual(f.requests.map(r=>r.method),['POST','GET']);
     assert.ok(!f.requests.some(delivered));
   }
@@ -276,6 +288,14 @@ test('server must confirm the one permitted key',async()=>{
   await assert.rejects(f.run(),/private reply inbox/);
   assert.ok(!f.requests.some(delivered));cleaned(f);
 });
+test('a reply inbox that is gone never asks the user to send the question again',async()=>{
+  for(const statusCode of [404,410]){
+    const f=await testService();
+    f.control.before=r=>poll(r)?{statusCode,body:'{}'}:undefined;
+    await assert.rejects(f.run(),e=>e.message==='Question sent. The reply inbox changed or expired. No answer was accepted.');
+    assert.equal(f.requests.filter(delivered).length,1);cleaned(f);
+  }
+});
 test('a replaced inbox does not authorize a decision',async()=>{
   const f=await testService();
   f.control.before=async r=>{if(poll(r))await f.reply(tagText);};
@@ -286,15 +306,41 @@ test('a failed check creates nothing and sends nothing',async()=>{
   for(const statusCode of [301,404,410,429,500]){
     const f=await testService();
     f.control.before=()=>({statusCode,body:'{}'});
-    await assert.rejects(f.run(),statusCode===429?/Too many/:/inbox|response/);
+    await assert.rejects(f.run(),statusCode===429?/Too many/:[404,410].includes(statusCode)?notFound(f,true):/Unexpected response from aamio\.at/);
     assert.equal(f.requests.length,1);
   }
 });
 test('unknown recipient: no public fallback and no hidden retry',async()=>{
   const f=await testService();
-  await assert.rejects(f.run({options:{}}),/No open inbox/);
+  await assert.rejects(f.run({options:{}}),notFound(f));
   assert.equal(f.requests.length,1);
   assert.ok(f.requests[0].url.endsWith('/p/lookup'));
+});
+test('no instance or unreadable time left cannot produce an unconditional delivery',async()=>{
+  for (const change of [{'x-instance':undefined},{'x-instance':'bad'},{'x-seconds-left':undefined}]) {
+    const f=await testService();
+    f.control.after=(r,res)=>r.url.endsWith('/gate')?{...res,headers:{...res.headers,...change}}:undefined;
+    await assert.rejects(f.run(),notFound(f,true));
+    assert.deepEqual(f.requests.map(r=>r.method),['GET']);
+  }
+});
+test('a closed or replaced inbox never receives the alert or question, no retry or reopening',async()=>{
+  for(const operation of ['ask','send']) for(const reopened of [true,false]){
+    const f=await testService(), w=f.recipient.w;
+    const original=f.service.threads.get(w).instance;
+    let writes=0;
+    f.control.before=r=>{
+      if(!delivered(r))return;
+      writes++;
+      assert.equal(r.headers['X-Expect'],original);
+      f.service.threads.delete(w);
+      if(reopened)f.service.thread(w);
+    };
+    await assert.rejects(f.run({operation}),/recipient inbox changed/);
+    assert.equal(writes,1);
+    assert.equal(f.service.threads.size,Number(reopened));
+    if(reopened) assert.equal(f.service.threads.get(w).messages.length,0);
+  }
 });
 test('lost delivery confirmation never triggers a second send',async()=>{
   const f=await testService();
@@ -309,15 +355,15 @@ test('cleanup failure is visible, reply is retained, no internal details in outp
   const out=await f.run();
   assert.equal(out.cleanup,'unconfirmed');assert.equal(out.approved,true);
   const serialized=JSON.stringify(out);
-  assert.ok(!serialized.includes(f.creds.privateKey)&&!serialized.includes(f.requests.at(-1).headers['X-Read']));
+  assert.ok(f.hidden(out)&&!serialized.includes(f.requests.at(-1).headers['X-Read']));
   assert.equal(f.requests.filter(delivered).length,1);
 });
 test('n8n item links and continue-on-fail redact raw transport errors',async()=>{
   const f=await testService();
-  f.control.before=async r=>{if(poll(r))throw Error(JSON.stringify(r)+hex(f.sender.seed));};
+  f.control.before=async r=>{if(poll(r))throw Error(JSON.stringify(r)+hex(f.sender.seed)+f.code);};
   const [out]=await node.execute.call(context(f.creds,[{operation:'ask',message:'Ready?',options:{address:f.recipient.w}},{operation:'identity'}],f.http,{soft:true}));
   assert.deepEqual(out.map(x=>x.pairedItem),[{item:0},{item:1}]);
   assert.equal(out[0].json.status,'error');
-  assert.ok(!JSON.stringify(out).includes(f.creds.privateKey));
+  assert.ok(f.hidden(out));
   assert.ok(!JSON.stringify(out).includes(f.requests.at(-1).headers['X-Read']));cleaned(f);
 });

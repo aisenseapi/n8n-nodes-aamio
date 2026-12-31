@@ -6,7 +6,9 @@ import { copyFile, mkdir } from 'node:fs/promises';
 const out = 'dist/nodes/Aamio';
 await mkdir(out, { recursive: true });
 const { metafile } = await build({
-  entryPoints: ['nodes/Aamio/Aamio.node.ts', 'credentials/AamioApi.credentials.ts'],
+  entryPoints: ['nodes/Aamio/Aamio.node.ts', 'nodes/Aamio/AamioTrigger.node.ts',
+    'credentials/AamioApi.credentials.ts', 'credentials/AamioTriggerApi.credentials.ts',
+    'credentials/AamioScopeApi.credentials.ts'],
   platform: 'node',
   target: 'node22',
   outdir: 'dist',
@@ -28,3 +30,4 @@ for (const folder of ['nodes/Aamio', 'credentials']) {
   }
 }
 await copyFile('nodes/Aamio/Aamio.node.json', out + '/Aamio.node.json');
+await copyFile('nodes/Aamio/AamioTrigger.node.json', out + '/AamioTrigger.node.json');

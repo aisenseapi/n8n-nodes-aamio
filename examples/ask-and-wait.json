@@ -95,7 +95,7 @@
         -100
       ],
       "parameters": {
-        "content": "## Ask before continuing\n1. Select your Aamio API credential in **Ask the warehouse**.\n2. Use a test contact with an open, discoverable inbox or fill in **Write Address** under **Additional Options**.\n3. Run once. This sends a real message.\n\nReply in the same chat before the deadline in the question. Use its six characters, a space and your answer. Only a verified YES in Yes or No mode takes the top path. Neither path changes stock.",
+        "content": "## Ask before continuing\n1. Select your Aamio API credential in **Ask the warehouse**.\n2. Keep aamio open where the answer will come from. Without an aamio code, the contact needs an open, discoverable inbox or a **Write Address** under **Additional Options**.\n3. Run once. This sends a real message. With `PRACTICE` as the code, nothing is sent and the run always ends in **No approval**.\n\nReply in the same chat before the deadline in the question. Use its six characters, a space and your answer. Only a verified YES in Yes or No mode takes the top path. Neither path changes stock.",
         "height": 260,
         "width": 610
       }

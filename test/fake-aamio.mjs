@@ -46,7 +46,7 @@ export class FakeAamio {
   thread(w, { id = null, ttl = 600, allow = [] } = {}) {
     // Each thread an instance of its own, as the service gives it (aamio_thread_instance), unless the test service
     // plays one from before instances.
-    const instance = this.noInstance ? undefined : randomBytes(10).toString("hex").slice(0, 16);
+    const instance = this.noInstance ? undefined : Array.from(randomBytes(16),x=>"abcdefghijklmnopqrstuvwxyz234567"[x%32]).join("");
     const thread = { id, w, expire_at: this.time + ttl, allow, created_at: this.time, messages: [], instance };
     this.threads.set(w, thread);
     return thread;
@@ -76,7 +76,15 @@ export class FakeAamio {
       return this.reply(201, { w, created_at: thread.created_at, expire_at: thread.expire_at, ttl: thread.expire_at - thread.created_at, allow: thread.allow, instance: thread.instance, ...(thread.gate ? { gate: thread.gate } : {}) });
     }
     // The gate of the thread that is there, or of a test's choosing for an address, as the service serves it.
-    if (method === "GET" && parts[1] === "gate") return this.reply(200, this.gates.get(w) ?? this.threads.get(w)?.gate ?? {}, this.hosted.has(w) ? { "X-Opened-Via": "hosted" } : {});
+    if (method === "GET" && parts[1] === "gate") {
+      const t = this.threads.get(w);
+      if (!t) return this.reply(404,{error:"closed"});
+      return this.reply(200, this.gates.get(w) ?? t.gate ?? {}, {
+        ...(this.hosted.has(w) ? { "X-Opened-Via": "hosted" } : {}),
+        ...(t.instance ? { "X-Instance": t.instance } : {}),
+        "X-Seconds-Left": String(Math.max(0,t.expire_at-this.time)),
+      });
+    }
     if (method === "DELETE" && parts.length === 1) {
       // Closed by its owner: gone for everyone holding its address. A test can have the service not answer, or refuse.
       const closing = this.closeFailures.shift();
@@ -89,6 +97,10 @@ export class FakeAamio {
       return this.reply(200, { deleted: true });
     }
     if (method === "POST" && parts.length === 1) {
+      const expected = this.header(init,"X-Expect");
+      if (expected && (!this.threads.has(w) || (expected!=="open" && expected!==this.threads.get(w).instance))) {
+        return this.reply(412,{error:"inbox changed"});
+      }
       const failure = this.failures.shift();
       if (failure === "network") throw new TypeError("fetch failed");
       if (failure && failure !== "lost") return this.reply(failure, { error: `the test asked for ${failure}`, fix: "none" });

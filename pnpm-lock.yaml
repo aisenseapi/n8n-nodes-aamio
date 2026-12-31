@@ -18,8 +18,8 @@ importers:
         specifier: 22.19.11
         version: 22.19.11
       aamio:
-        specifier: 0.8.18
-        version: 0.8.18
+        specifier: 0.8.21
+        version: 0.8.21
       esbuild:
         specifier: 0.27.4
         version: 0.27.4
@@ -1888,8 +1888,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  aamio@0.8.18:
-    resolution: {integrity: sha512-wywft2q7d8u4B1ehCoD7WYuicVEPdgZgR8XxzdROtpDHV7p5obaMhzp6AgED/HJHB2LJbXDGN/3Bbc1qDxRAXw==}
+  aamio@0.8.21:
+    resolution: {integrity: sha512-+DX+eag8AZt0AjWLHByTXqHzEbuUSAqug6YbeQy1AeJ5r5c+nD9MCQhyeDGj++9N74k8JyT2xxEznQffViKvlA==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -6339,7 +6339,7 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.13.0':
     optional: true
 
-  aamio@0.8.18:
+  aamio@0.8.21:
     dependencies:
       tweetnacl: 1.0.3
 

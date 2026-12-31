@@ -19,7 +19,7 @@ function usableRecipient(key: string) {
   }
 }
 
-export function identity(seed: unknown, partner: unknown) {
+export function identity(seed: unknown, partner: unknown, byCode = false) {
   if (typeof seed !== 'string' || !/^[0-9a-f]{64}$/i.test(seed)) {
     throw new UserError('Enter a dedicated 64-character hexadecimal sender seed in the credential.');
   }
@@ -32,7 +32,7 @@ export function identity(seed: unknown, partner: unknown) {
   if (!usableRecipient(partner)) {
     throw new UserError('This recipient key cannot receive encrypted messages. Check the key with your contact.');
   }
-  return { keys, partner };
+  return { keys, partner, byCode };
 }
 
 type Identity = ReturnType<typeof identity>;
@@ -44,12 +44,17 @@ const address = (v: unknown): v is string => typeof v === 'string' && /^[a-z2-7]
 const row = (v: unknown): v is Row => v !== null && typeof v === 'object' && !Array.isArray(v);
 const integer = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
 const cancelled = () => new UserError('Execution cancelled. Check the conversation before running again.');
-const noRoute = () => new UserError('No open inbox. Ask your contact for a fresh write address or enable “Let others find me by key” in aamio.');
+const replyGone = () => new UserError('The reply inbox changed or expired. No answer was accepted.');
+// With a code, the contact is found whenever aamio is open. Only a saved address can be out of date.
+const noOpenInbox = (byCode: boolean, supplied: string) => new UserError(
+  !byCode ? 'No open inbox. Ask your contact for a fresh write address or enable “Let others find me by key” in aamio.'
+    : supplied ? 'This write address is closed. Leave Write Address blank, open aamio, then try again.'
+      : 'Open aamio, then try again.');
 const uncertain = () => new UserError('Delivery could not be confirmed. Check with your contact before sending again.');
 
 // Only allow requests to the service. Never include request options, raw server
 // messages, private headers or exceptions in errors that n8n may save.
-function network(ctx: IExecuteFunctions, signal?: AbortSignal) {
+function network(ctx: IExecuteFunctions, noRoute: () => UserError, signal?: AbortSignal) {
   return async (method: 'PUT' | 'GET' | 'POST' | 'DELETE', path: string, opts: {
     headers?: Record<string, string>; body?: string; timeout?: number;
   } = {}) => {
@@ -74,7 +79,9 @@ function network(ctx: IExecuteFunctions, signal?: AbortSignal) {
     const status = res?.statusCode;
     if (status === 429) throw new UserError('Too many requests to aamio.at. Wait a minute before trying again.');
     if (status === 403) throw new UserError('Inbox access denied. Confirm the sender key with the recipient.');
-    if (status === 404 || status === 410) throw noRoute();
+    if (status === 412 && sending) throw new UserError('The recipient inbox changed. No message was stored. Check the contact before sending again.');
+    // Only requests to the workflow's own reply inbox carry its read key.
+    if (status === 404 || status === 410) throw opts.headers?.['X-Read'] ? replyGone() : noRoute();
     if (status === 428) throw new UserError('This inbox requires extra proof. Ask for a standard aamio inbox.');
     if (status !== 200 && status !== 201) {
       if (sending) throw uncertain();
@@ -86,13 +93,14 @@ function network(ctx: IExecuteFunctions, signal?: AbortSignal) {
       throw sending ? uncertain() : new UserError('Invalid response from aamio.at.');
     }
     const remaining = res.headers?.['x-seconds-left'] ?? res.headers?.['X-Seconds-Left'];
-    return { data, secondsLeft: remaining === undefined ? undefined : Number(remaining) };
+    const instance: unknown = res.headers?.['x-instance'] ?? res.headers?.['X-Instance'];
+    return { data, instance, secondsLeft: remaining === undefined ? undefined : Number(remaining) };
   };
 }
 type Request = ReturnType<typeof network>;
 
-async function destination(request: Request, partner: string, supplied: string) {
-  let w: unknown = supplied;
+async function destination(request: Request, noRoute: () => UserError, partner: string, supplied: string) {
+  let w = supplied;
   if (!w) {
     const { data } = await request('POST', 'p/lookup', {
       body: JSON.stringify({ prefixes: [hashPrefix(partner)] }),
@@ -104,23 +112,23 @@ async function destination(request: Request, partner: string, supplied: string) 
     if (matches.length !== 1) throw noRoute();
     w = matches[0].w;
   }
-  if (!address(w)) throw new UserError('Use only the 20-character write address. Leave it blank for automatic lookup.');
   // A POST to a missing inbox can open a new one. Reject stale addresses first.
   const gate = await request('GET', w + '/gate');
-  if (gate.secondsLeft !== undefined && (!integer(gate.secondsLeft) || gate.secondsLeft <= 1)) throw noRoute();
+  if (!integer(gate.secondsLeft) || gate.secondsLeft <= 1 ||
+      typeof gate.instance !== 'string' || !/^[a-z2-7]{16}$/.test(gate.instance)) throw noRoute();
   // Advice never keeps a message out, so only a required condition does. Stop at anything newer than this node.
   const { require: required = {}, advise = {}, ...unknown } = gate.data;
   if (!row(required) || !row(advise) || Object.keys(required).length || Object.keys(unknown).length) {
     throw new UserError('Use a regular inbox without extra delivery conditions.');
   }
-  return w;
+  return { w, instance: gate.instance };
 }
 
-async function deliver(request: Request, sender: Identity, w: string, payload: Row) {
-  const body = sender.keys.seal(sender.partner, JSON.stringify({ ...payload, from: hashPrefix(sender.keys.public) }));
+async function deliver(request: Request, sender: Identity, { w, instance }: { w: string; instance: string }, payload: Row) {
+  const body = sender.keys.seal(sender.partner, JSON.stringify({ ...payload, app: 'n8n', from: hashPrefix(sender.keys.public) }));
   const hash = sha256hex(body);
   const { data } = await request('POST', w, { body, headers: {
-    'X-Key': sender.keys.public, 'X-Sig': sender.keys.sign(threadSigningInput(w, body)),
+    'X-Key': sender.keys.public, 'X-Sig': sender.keys.sign(threadSigningInput(w, body)), 'X-Expect': instance,
   } });
   if (data.sha256 !== hash || data.verified !== true || data.sealed === false ||
       (data.w !== undefined && data.w !== w)) throw uncertain();
@@ -167,7 +175,7 @@ async function listen(ctx: IExecuteFunctions, request: Request, sender: Identity
     if (page.exists !== true || page.instance !== instance || page.reset || page.too_large ||
         (page.w !== undefined && page.w !== w) || !Array.isArray(page.messages) ||
         !integer(next) || next < cursor || (page.more && next === cursor)) {
-      throw new UserError('The reply inbox changed or expired. No answer was accepted.');
+      throw replyGone();
     }
     for (const message of page.messages) {
       if (!row(message) || !integer(message.seq) || message.seq <= cursor || message.seq > next) continue;
@@ -192,16 +200,25 @@ async function listen(ctx: IExecuteFunctions, request: Request, sender: Identity
   return timedOut();
 }
 
-export async function exchange(ctx: IExecuteFunctions, sender: Identity, options: Options): Promise<IDataObject> {
-  const { text, question } = options;
+// Practice asks here too, so an example never hides a setting that would stop a real run.
+export function checkSettings({ text, address: supplied, question }: Options) {
   if (!text.trim() || text.length > 5600) throw new UserError('Enter between 1 and 5,600 characters.');
   if (question && (!integer(question.seconds) || question.seconds < 10 || question.seconds > 300 ||
       !['decision', 'text'].includes(question.kind))) {
     throw new UserError('Choose a reply type and a whole number of seconds from 10 to 300.');
   }
+  if (supplied && !address(supplied)) {
+    throw new UserError('Use only the 20-character write address. Leave it blank for automatic lookup.');
+  }
+}
+
+export async function exchange(ctx: IExecuteFunctions, sender: Identity, options: Options): Promise<IDataObject> {
+  checkSettings(options);
+  const { text, question } = options;
   const signal = ctx.getExecutionCancelSignal();
-  const request = network(ctx, signal);
-  const target = await destination(request, sender.partner, options.address);
+  const noRoute = () => noOpenInbox(sender.byCode, options.address);
+  const request = network(ctx, noRoute, signal);
+  const target = await destination(request, noRoute, sender.partner, options.address);
   if (!question) {
     const messageHash = await deliver(request, sender, target, { text });
     return { status: 'sent', messageHash };

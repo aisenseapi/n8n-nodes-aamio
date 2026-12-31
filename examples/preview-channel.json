@@ -1,0 +1,61 @@
+{
+  "name": "Should I ask a neighbour to check the garage?",
+  "nodes": [
+    {
+      "id": "cbe5bd6f-f89e-44c2-99c6-b4e3596fc92b",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "75a27a54-a07a-4a38-8dc3-6e1da839d59d",
+      "name": "Preview a decision",
+      "type": "n8n-nodes-aamio.aamio",
+      "typeVersion": 1,
+      "position": [
+        260,
+        240
+      ],
+      "parameters": {
+        "operation": "practice"
+      }
+    },
+    {
+      "id": "9d35f983-c414-4ede-9f56-820e72a72857",
+      "name": "How to try it",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -120
+      ],
+      "parameters": {
+        "content": "## Can you check the open garage?\n1. Run once in Practice. Read the three simulated outcomes. Nothing is sent.\n2. To test your own setup, choose Preview a Decision. Select a verified neighbour's credential. Choose Ask One Contact for a Decision and set the user's channel. Confirm permission and enable suggestions only if authorized.\n3. With Automatic and both channels available, compare the output with the private preference off and on. Select Teamchat and check the result again.\n\nA channel suggestion cannot authorize a send. This example has no sending node or model.",
+        "height": 295,
+        "width": 610
+      }
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Preview a decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

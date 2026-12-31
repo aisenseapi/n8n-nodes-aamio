@@ -37,7 +37,7 @@
         -100
       ],
       "parameters": {
-        "content": "## Send a private stock alert\n1. Select your Aamio API credential in **Send stock alert**.\n2. Use a test contact with an open, discoverable inbox or fill in **Write Address** under **Additional Options**.\n3. Run once. This sends a real message.\n\nCheck the message on the recipient's device. The sent status confirms acceptance by aamio. No reply is requested.",
+        "content": "## Send a private stock alert\n1. Select your Aamio API credential in **Send stock alert**.\n2. Keep aamio open where the alert should arrive. Without an aamio code, the contact needs an open, discoverable inbox or a **Write Address** under **Additional Options**.\n3. Run once. This sends a real message. With `PRACTICE` as the code, nothing is sent.\n\nCheck the message on the recipient's device. The sent status confirms acceptance by aamio. No reply is requested.",
         "height": 260,
         "width": 610
       }
