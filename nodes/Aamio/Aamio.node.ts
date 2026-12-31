@@ -114,11 +114,11 @@ export class Aamio implements INodeType {
       {
         displayName: 'Channel Choice', name: 'selected', type: 'options', noDataExpression: true, required: true, displayOptions: { show: { operation: ['preview'] } },
         options: [
+          { name: 'Aamio', value: 'aamio' },
           { name: 'Ask Which Channel', value: 'other' },
           { name: 'Automatic', value: 'auto' },
           { name: 'Local', value: 'local' },
           { name: 'Teamchat', value: 'teamchat' },
-          { name: 'Aamio', value: 'aamio' },
         ],
         default: 'other',
         description: 'Use the channel chosen for this task. Select Automatic only when the user delegates this choice.',
