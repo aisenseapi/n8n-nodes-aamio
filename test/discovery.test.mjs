@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { context, desc, node, testService } from './fixtures.mjs';
+import { context, desc, node, passing, quick, testService } from './fixtures.mjs';
 import { Aamio, Keys, boardDeleteSigningInput, boardSigningInput, hashPrefix, scopeAddress, verify } from 'aamio';
 import { createRequire } from 'node:module';
 const { NodeHelpers } = createRequire(import.meta.url)('n8n-workflow');
@@ -153,6 +153,71 @@ test('lost acceptance never duplicates a post, stale inbox cannot start a conver
   assert.equal(lost.status,'unknown');assert.equal(lost.cleanup,'unconfirmed');
   assert.equal((await poke({deny:true})).status,'error');
   assert.equal((await poke({badPage:true})).status,'unknown');
+});
+// The contact answers as soon as the poke is on the board. The board can lose its own answer, and a read can fail.
+async function invited({ lost, find = () => {}, read = () => {}, list = p => [p], text = 'Call me', silent = false }) {
+  const f=await testService(), posts=[], searches=[], removed=[];
+  let reads=0;
+  const wire=async req=>{
+    const {url,method,body}=req;
+    if(!url.startsWith(base)) return url.includes('/wait/') && await read(++reads) || f.http(req);
+    if(method==='GET') return ok({});
+    if(method==='DELETE') { removed.push(url.slice(base.length)); return ok({deleted:true}); }
+    if(url===base+'find') {
+      searches.push(JSON.parse(body));
+      return await find(searches.length) || ok({posts:list(posts[0])});
+    }
+    posts.push({...JSON.parse(body),id,key:f.sender.public});
+    if(!silent) await f.peer.send(posts[0].w,{text,post:id},{sign:true,encryptTo:f.sender.public});
+    return lost ? lost() : ok(posts[0],201);
+  };
+  const out=await seen({operation:'poke',pokeConsent:true,waitSeconds:10},wire,f.creds);
+  assert.equal(posts.length,1);
+  assert.ok(!f.service.threads.has(posts[0].w));
+  for(const search of searches) assert.deepEqual(search,{key:f.sender.public,tags:['poke.'+hashPrefix(f.keys.public)]});
+  return {out,searches,removed,reads};
+}
+test('a poke whose receipt was lost is found on the board by its own reply inbox, answered and withdrawn',async t=>{
+  quick(t);
+  // An earlier poke from the same workflow to the same contact may still be listed.
+  const list=p=>[{...p,id:'b'.repeat(20),w:'c'.repeat(20)},p];
+  for(const lost of passing.filter((_,i)=>i!==1)) {
+    const {out,searches,removed}=await invited({lost,list,find:n=>n<3?ok({},503):undefined});
+    assert.equal(out.status,'contacted');assert.equal(out.reply,'Call me');assert.equal(out.postId,id);
+    assert.equal(out.cleanup,'closed');
+    assert.equal(searches.length,3);assert.deepEqual(removed,[id]);
+  }
+  for(const nothing of [()=>[],p=>[{...p,w:'c'.repeat(20)}],p=>[{...p,key:Keys.generate().public}]]) {
+    const {out,searches,removed}=await invited({lost:passing[0],list:nothing});
+    assert.equal(out.status,'unknown');assert.equal(out.cleanup,'unconfirmed');assert.equal(out.postId,undefined);
+    assert.equal(searches.length,1);assert.deepEqual(removed,[]);
+  }
+  const refused=invited({lost:passing[1]});
+  await assert.rejects(refused,/The board refused the invitation/);
+});
+test('a poke is waited for through reads that fail for now, and a long answer arrives whole',async t=>{
+  quick(t);
+  const text='The pump is back. '.repeat(1000).trim();
+  for(const fault of passing) {
+    const {out,reads}=await invited({read:n=>n<3?fault():undefined,text});
+    assert.equal(out.status,'contacted');assert.equal(out.reply,text);assert.equal(out.cleanup,'closed');
+    assert.equal(reads,3);
+  }
+});
+test('a poke wait is unknown only when the network is still gone at the end',async t=>{
+  quick(t);
+  let elapsed=0;
+  t.mock.method(performance,'now',()=>elapsed);
+  for(const [plan,status] of [['fail fail fail fail','unknown'],['fail fail ok ok','timeout'],['ok ok ok fail','timeout']]) {
+    elapsed=0;
+    const steps=plan.split(' ');
+    const {out,removed}=await invited({silent:true,read:()=>{
+      elapsed+=3000;
+      return steps.shift()==='fail' ? ok({},503) : undefined;
+    }});
+    assert.equal(out.status,status,plan);assert.equal(out.reply,null);
+    assert.equal(out.cleanup,'closed');assert.deepEqual(removed,[id]);
+  }
 });
 test('cancellation cleans up during a poll and failed cleanup preserves the verified contact result',async()=>{
   const result=await poke({failedClose:true});

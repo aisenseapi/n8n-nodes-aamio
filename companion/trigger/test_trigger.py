@@ -1,4 +1,4 @@
-"""Offline integration tests. Python SDK 0.7.30, synthetic keys, loopback HTTP only."""
+"""Offline integration tests. The installed Python SDK, synthetic keys, loopback HTTP only."""
 import contextlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
@@ -28,6 +28,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.server.code == 307:
             self.send_header("Location", "/redirect")
         self.end_headers()
+        self.wfile.write(self.server.says)
 
     def log_message(self, *args):
         pass
@@ -48,8 +49,8 @@ class TriggerTests(unittest.TestCase):
         cls.server.server_close()
 
     def setUp(self):
-        self.assertEqual(trigger.__version__, "0.7.30")
-        self.server.posts, self.server.code = [], 202
+        self.assertTrue(trigger.supported(trigger.__version__), trigger.__version__)
+        self.server.posts, self.server.code, self.server.says = [], 202, b""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name)
@@ -305,6 +306,43 @@ class TriggerTests(unittest.TestCase):
             self.assertEqual(self.ev.dispatch(), "accepted")
         self.assertEqual(len(self.server.posts), 1)
 
+    def test_no_active_workflow_yet_is_tried_again_until_the_event_expires(self):
+        for i, (code, says) in enumerate(((404, b""), (200, b"n8n is starting up. Please wait"),
+                                          (503, b'{"code":503,"message":"Database is not ready!"}')), 1):
+            with self.subTest(code), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.server.posts.clear()
+                self.page(self.message(i))
+                self.server.code, self.server.says = code, says
+                self.assertEqual(self.ev.dispatch(), "queued")
+                self.assertIn("No active workflow", said.getvalue())
+                self.assertNotIn(self.url, said.getvalue())
+                self.assertIsNone(self.ev.dispatch())  # not before the pause is over
+                self.restart()
+                with patch("trigger.time.time", return_value=self.now + 20):
+                    self.assertEqual(self.ev.dispatch(), "queued")
+                self.server.code, self.server.says = 200, b""
+                with patch("trigger.time.time", return_value=self.now + 60):
+                    self.assertEqual(self.ev.dispatch(), "accepted")
+                    self.assertIsNone(self.ev.dispatch())
+                self.assertEqual(len(self.server.posts), 3)
+                self.assertEqual(len({body["event_id"] for _, _, body in self.server.posts}), 1)
+        self.server.code = 404
+        self.page(self.message(4))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.ev.dispatch(), "queued")
+        with patch("trigger.time.time", return_value=self.now + 700):
+            self.assertIsNone(self.ev.dispatch())
+        self.assertEqual(self.ev.db.execute("SELECT status FROM event ORDER BY rowid DESC").fetchone(), ("expired",))
+
+    def test_a_page_with_status_200_is_not_acceptance_and_is_not_sent_again(self):
+        for i, says in enumerate((b"<html>Sign in</html>", b"See: n8n is starting up. Please wait"), 1):
+            self.server.code, self.server.says = 200, says
+            self.page(self.message(i))
+            self.assertEqual(self.ev.dispatch(), "uncertain")
+            with patch("trigger.time.time", return_value=self.now + 60):
+                self.assertIsNone(self.ev.dispatch())
+            self.assertEqual(len(self.server.posts), i)
+
     def test_expired_unsent_event(self):
         self.page(self.message())
         with patch("trigger.time.time", return_value=self.now + 700):
@@ -317,6 +355,21 @@ class TriggerTests(unittest.TestCase):
         self.restart()
         self.assertIsNone(self.ev.dispatch())
         self.assertEqual(self.ev.db.execute("SELECT status FROM event").fetchone(), ("held",))
+
+    def test_later_releases_of_the_series_and_nothing_else(self):
+        for version in ("0.7.30", "0.7.31", "0.7.100"):
+            self.assertTrue(trigger.supported(version), version)
+        for version in ("0.7.29", "0.7.3", "0.6.99", "0.8.0", "1.7.30", "0.7.31rc1", "0.7.30.1", "0.7", ""):
+            self.assertFalse(trigger.supported(version), version)
+        argv = ["trigger.py", "--home", str(self.home), "--check"]
+        for version, code in (("0.7.31", 0), ("0.8.0", 2)):
+            with patch.object(trigger, "__version__", version), patch.object(trigger.sys, "argv", argv), \
+                    contextlib.redirect_stderr(io.StringIO()) as said:
+                try:
+                    self.assertEqual(trigger.main(), code)
+                except SystemExit as stopped:
+                    self.assertEqual(stopped.code, code)
+            self.assertEqual("Installed is 0.8.0" in said.getvalue(), code == 2)
 
     def test_config_requires_explicit_tls_and_allowlist(self):
         for changes in (dict(webhook="http://example.org/test"), dict(webhook="https://example.org/test?secret=1"),

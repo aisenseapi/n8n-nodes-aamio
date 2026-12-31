@@ -32,7 +32,7 @@ export class AamioTrigger implements INodeType {
     credentialTest: {
       checkToken: (async (credentials) => authentic(credentials.data?.token, credentials.data?.token)
         ? { status: 'OK', message: 'Valid format. Test with your listener to check the connection.' }
-        : { status: 'Error', message: 'Use 32–128 base64url characters.' }) satisfies ICredentialTestFunction,
+        : { status: 'Error', message: 'Use 32 to 128 base64url characters.' }) satisfies ICredentialTestFunction,
     },
   };
 

@@ -9,6 +9,6 @@ export class AamioScopeApi implements ICredentialType {
   properties: INodeProperties[] = [{
     displayName: 'Scope Key', name: 'scopeSecret', type: 'string', typeOptions: { password: true },
     default: '', required: true,
-    description: 'The 26–64 character read key for one unlisted scope. The key is sent to board.aamio.at only.',
+    description: 'The 26 to 64 character read key for one unlisted scope. The key is sent to board.aamio.at only.',
   }];
 }

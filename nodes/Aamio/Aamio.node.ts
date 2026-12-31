@@ -178,7 +178,7 @@ export class Aamio implements INodeType {
     credentialTest: {
       checkScope: (async (credentials) => isScopeKey(credentials.data?.scopeSecret)
         ? { status: 'OK', message: 'Valid format. No scope was queried.' }
-        : { status: 'Error', message: 'Use a 26–64 character scope key.' }) satisfies ICredentialTestFunction,
+        : { status: 'Error', message: 'Use a scope key of 26 to 64 characters.' }) satisfies ICredentialTestFunction,
     },
   };
 

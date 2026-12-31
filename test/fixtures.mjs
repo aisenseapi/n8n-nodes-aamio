@@ -33,6 +33,20 @@ export function context(creds, input, httpRequest, { signal, soft = false } = {}
   };
 }
 
+// What a network, a proxy or a busy service may answer for a while.
+export const passing = [() => { throw Error('socket hang up'); }, () => ({ statusCode: 429, body: '{}' }),
+  () => ({ statusCode: 502, body: '<html>' }), () => ({ statusCode: 200, body: '<html>' })];
+
+// A pause between two reads is seconds long. Keep what was asked for, and do not sit through it.
+export function quick(t) {
+  const pauses = [], real = setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (run, ms, ...rest) => {
+    pauses.push(ms);
+    return real(run, Math.min(ms, 5), ...rest);
+  });
+  return pauses;
+}
+
 export async function testService() {
   const service = new FakeAamio({ now: Math.floor(Date.now()/1000) });
   const sender = Keys.generate(), keys = Keys.generate();

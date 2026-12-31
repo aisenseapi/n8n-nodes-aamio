@@ -6,6 +6,8 @@ import type { IDataObject, IExecuteFunctions, IHttpRequestOptions } from 'n8n-wo
 import { NodeOperationError, sleep } from 'n8n-workflow';
 
 export class UserError extends Error {}
+// A read that failed for now: no answer, too many requests, a server error or a page that is not JSON.
+class Passing extends UserError {}
 
 function usableRecipient(key: string) {
   try {
@@ -51,6 +53,7 @@ const noOpenInbox = (byCode: boolean, supplied: string) => new UserError(
     : supplied ? 'This write address is closed. Leave Write Address blank, open aamio, then try again.'
       : 'Open aamio, then try again.');
 const uncertain = () => new UserError('Delivery could not be confirmed. Check with your contact before sending again.');
+const unreachable = () => new Passing('Could not reach aamio.at. Check the network and the node timeout.');
 
 // Only allow requests to the service. Never include request options, raw server
 // messages, private headers or exceptions in errors that n8n may save.
@@ -74,10 +77,10 @@ function network(ctx: IExecuteFunctions, noRoute: () => UserError, signal?: Abor
     catch {
       if (!cleanup && signal?.aborted) throw cancelled();
       if (sending) throw uncertain();
-      throw new NodeOperationError(ctx.getNode(), 'Could not reach aamio.at. Check the network and the node timeout.');
+      throw unreachable();
     }
     const status = res?.statusCode;
-    if (status === 429) throw new UserError('Too many requests to aamio.at. Wait a minute before trying again.');
+    if (status === 429) throw new Passing('Too many requests to aamio.at. Wait a minute before trying again.');
     if (status === 403) throw new UserError('Inbox access denied. Confirm the sender key with the recipient.');
     if (status === 412 && sending) throw new UserError('The recipient inbox changed. No message was stored. Check the contact before sending again.');
     // Only requests to the workflow's own reply inbox carry its read key.
@@ -85,12 +88,13 @@ function network(ctx: IExecuteFunctions, noRoute: () => UserError, signal?: Abor
     if (status === 428) throw new UserError('This inbox requires extra proof. Ask for a standard aamio inbox.');
     if (status !== 200 && status !== 201) {
       if (sending) throw uncertain();
-      throw new UserError('Unexpected response from aamio.at. Check the inbox and try again later.');
+      const message = 'Unexpected response from aamio.at. Check the inbox and try again later.';
+      throw status >= 500 ? new Passing(message) : new UserError(message);
     }
     let data: unknown = res.body;
     try { if (typeof data === 'string') data = JSON.parse(data); } catch { data = null; }
     if (!row(data) || data.error || data.isError) {
-      throw sending ? uncertain() : new UserError('Invalid response from aamio.at.');
+      throw sending ? uncertain() : new Passing('Invalid response from aamio.at.');
     }
     const remaining = res.headers?.['x-seconds-left'] ?? res.headers?.['X-Seconds-Left'];
     const instance: unknown = res.headers?.['x-instance'] ?? res.headers?.['X-Instance'];
@@ -140,7 +144,7 @@ function answer(message: StoredMessage, sender: Identity, w: string, tag: string
       !checkMessage(w, message).verified || !isEnvelope(message.body)) return;
   const clear = new TextDecoder('utf-8', { fatal: true }).decode(sender.keys.open(sender.partner, message.body));
   const body: unknown = JSON.parse(clear);
-  if (!row(body) || typeof body.text !== 'string' || body.text.length > 6000) return;
+  if (!row(body) || typeof body.text !== 'string') return;
   const text = body.text.trim();
   if (!text.toUpperCase().startsWith(tag + ' ')) return;
   const value = text.slice(tag.length + 1).trim();
@@ -152,25 +156,37 @@ async function listen(ctx: IExecuteFunctions, request: Request, sender: Identity
     question: Question, tag: string, deadline: number, expiresAt: number, signal?: AbortSignal) {
   const w = deriveAddress(id);
   let cursor = 0, ignored = 0;
-  const timedOut = () => ({ status: 'timeout', reply: null, approved: null, replyVerified: false, ignored });
+  let failed: Passing | undefined;
+  // The question is out and can be answered while a read fails, so only the end of the wait gives up.
+  const ended = () => {
+    if (failed) throw failed;
+    return { status: 'timeout', reply: null, approved: null, replyVerified: false, ignored };
+  };
+  const pause = (ms: number) => sleep(Math.min(ms, Math.max(0, deadline - performance.now())), signal)
+    .catch(() => { throw cancelled(); });
   while (performance.now() < deadline) {
     const left = Math.ceil(deadline - performance.now());
     const seconds = Math.min(25, Math.ceil(left / 1000));
-    if (seconds < 1) return timedOut();
+    if (seconds < 1) return ended();
     let page;
     try {
       page = (await request('GET', w + '/after/' + cursor + '/wait/' + seconds, {
         headers: { 'X-Read': id, 'X-Limit': '16', 'X-Max-Bytes': '262144' },
         timeout: Math.min(left + 1000, seconds * 1000 + 5000),
       })).data;
+      failed = undefined;
     } catch (error) {
       if (signal?.aborted) throw cancelled();
-      if (performance.now() >= deadline) return timedOut();
-      throw new NodeOperationError(ctx.getNode(), error instanceof UserError || error instanceof NodeOperationError
-        ? error.message : 'Reading the reply failed.');
+      if (performance.now() >= deadline) return ended();
+      if (!(error instanceof Passing)) {
+        throw new NodeOperationError(ctx.getNode(), error instanceof UserError ? error.message : 'Reading the reply failed.');
+      }
+      failed = error;
+      await pause(2000);
+      continue;
     }
     if (signal?.aborted) throw cancelled();
-    if (performance.now() >= deadline) return timedOut();
+    if (performance.now() >= deadline) return ended();
     const next = page.next;
     if (page.exists !== true || page.instance !== instance || page.reset || page.too_large ||
         (page.w !== undefined && page.w !== w) || !Array.isArray(page.messages) ||
@@ -183,7 +199,7 @@ async function listen(ctx: IExecuteFunctions, request: Request, sender: Identity
         const parsed = answer(message as unknown as StoredMessage, sender, w, tag, question.kind);
         if (parsed && integer(message.at)) {
           // The service timestamps replies, including any that arrive in the cleanup grace period.
-          if (message.at >= expiresAt || performance.now() >= deadline) return timedOut();
+          if (message.at >= expiresAt || performance.now() >= deadline) return ended();
           return { status: 'answered', ...parsed, replyVerified: true, ignored };
         }
       } catch {
@@ -193,11 +209,11 @@ async function listen(ctx: IExecuteFunctions, request: Request, sender: Identity
     }
     if (next === cursor) {
       // Keep early empty long-poll responses from producing a tight loop.
-      await sleep(Math.min(500, Math.max(0, deadline - performance.now())), signal);
+      await pause(500);
     }
     cursor = next;
   }
-  return timedOut();
+  return ended();
 }
 
 // Practice asks here too, so an example never hides a setting that would stop a real run.

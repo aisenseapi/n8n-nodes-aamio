@@ -4,6 +4,7 @@ import base64
 from contextlib import closing, redirect_stdout, redirect_stderr
 import hashlib
 import hmac
+import importlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -19,6 +20,8 @@ SLOT = re.compile(r"[a-z][a-z0-9-]{0,47}")
 TOKEN = re.compile(r"[0-9a-f]{64}")
 LIMIT = 16384
 TIMEOUT = 30
+# The first release of each series that this program was tried with. A new series can change what it builds on.
+SINCE = {"aamio": ("0.7", 30), "aamio_files": ("0.5", 2)}
 
 
 def require(ok):
@@ -36,6 +39,20 @@ def parse(data):
     obj = json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique)
     require(isinstance(obj, dict))
     return obj
+
+
+def installed(name):
+    """Refuse any other release here, before a slot is claimed for work that cannot be done."""
+    series, first = SINCE[name]
+    try:
+        version = importlib.import_module(name).__version__
+    except ImportError:
+        version = ""
+    match = re.fullmatch(r"([0-9]+\.[0-9]+)\.([0-9]+)", version)
+    if not match or match[1] != series or int(match[2]) < first:
+        package = name.replace("_", "-")
+        found = f"Installed is {version}" if version else "It is not installed"
+        raise ValueError(f"use {package} {series}.{first} or a later {series} release. {found}")
 
 
 def policy(root):
@@ -71,8 +88,8 @@ def checked_file(path, digest):
 
 
 def guide_result(root):
-    from aamio import __version__, guide
-    require(__version__ == "0.7.30")
+    installed("aamio")
+    from aamio import guide
     result = guide.verify(str(root / "home"), everything=True)
     if result["status"] != "verified":
         return result["status"], {}
@@ -89,11 +106,12 @@ def guide_result(root):
 
 
 def send_or_receive(root, rule):
-    # Use the same pinned protocol implementation as the CLI, without an alias fallback.
-    from aamio import __version__, addons
+    # Use the same protocol implementation as the CLI, without an alias fallback.
+    installed("aamio")
+    installed("aamio_files")
+    from aamio import addons
     from aamio.runtime import Runtime
-    from aamio_files import __version__ as files_version, transfer as api
-    require((__version__, files_version) == ("0.7.30", "0.5.2"))
+    from aamio_files import transfer as api
     home = root / "home"
     folder = root / rule["action"]
     for directory in (home, folder):
@@ -258,6 +276,12 @@ def main():
     root = args.root.resolve(strict=True)
     if not root.is_dir() or (args.slot is None) != (args.action in ("serve", "guide")):
         parser.error("Use a private directory and specify one slot only for send or receive.")
+    try:
+        installed("aamio")
+        if args.slot or args.action == "serve" and (root / "policy.json").exists():
+            installed("aamio_files")
+    except ValueError as error:
+        parser.error(str(error))
     if args.action == "serve":
         if not TOKEN.fullmatch(token):
             parser.error("Set AAMIO_N8N_TOKEN to 32 random bytes encoded as lowercase hex.")

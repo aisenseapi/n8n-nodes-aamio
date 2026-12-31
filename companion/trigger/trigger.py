@@ -12,12 +12,21 @@ import sys
 import threading
 import time
 
-from aamio import __version__
-from aamio.client import DEFAULT_BOARD, DEFAULT_HOST, is_instance
-from aamio.contact import reply_address
-from aamio.crypto import b64url, check_message, hash_prefix, is_key, unb64url
-from aamio.runtime import Runtime
-from aamio.wake_webhook import check_url
+try:
+    from aamio import __version__
+    from aamio.client import DEFAULT_BOARD, DEFAULT_HOST, is_instance
+    from aamio.contact import reply_address
+    from aamio.crypto import b64url, check_message, hash_prefix, is_key, unb64url
+    from aamio.runtime import Runtime
+    from aamio.wake_webhook import check_url
+except ImportError as error:
+    sys.exit(f"Install aamio with python -m pip install -r requirements.txt ({error})")
+
+
+def supported(version):
+    """aamio 0.7.30 and later 0.7 releases. A new series can change what this listener builds on."""
+    match = re.fullmatch(r"0\.7\.([0-9]+)", version)
+    return bool(match) and int(match[1]) >= 30
 
 
 def digest(*parts):
@@ -50,8 +59,15 @@ def configuration(path):
     return parts, token, frozenset(allow)
 
 
+def not_ready(code, said):
+    """Answers n8n gives before it looks at any workflow, so none has started."""
+    return (code == 404  # the workflow is off, or n8n was restarted some seconds ago
+            or code == 200 and said == b"n8n is starting up. Please wait"  # its database is being upgraded
+            or code == 503 and b'"Database is not ready!"' in said)
+
+
 def post(parts, token, event):
-    """Retry only before sending HTTP. A reply means HTTP acceptance at most."""
+    """Retry only where no workflow can have started. A reply means HTTP acceptance at most."""
     connection = (http.client.HTTPSConnection if parts.scheme == "https"
                   else http.client.HTTPConnection)(parts.hostname, parts.port, timeout=10)
     connection.auto_open = False
@@ -64,11 +80,15 @@ def post(parts, token, event):
             connection.request("POST", parts.path, json.dumps(event, separators=(",", ":")).encode(),
                                {"Content-Type": "application/json", "X-Aamio-Token": token})
             with connection.getresponse() as response:
-                if response.status in (200, 202, 204):
-                    return "accepted"
-                if response.status in (400, 401, 403, 404, 405, 410, 413, 415, 422):
-                    return "refused"
-                return "uncertain"
+                code, said = response.status, response.read(4096)
+            if not_ready(code, said):
+                print("No active workflow at this address yet. Trying again until the event expires.", file=sys.stderr)
+                return "queued"
+            if code in (200, 202, 204) and not said:  # the trigger answers with an empty body, a page is something else
+                return "accepted"
+            if code in (400, 401, 403, 405, 410, 413, 415, 422):
+                return "refused"
+            return "uncertain"
         except (http.client.HTTPException, OSError):
             return "uncertain"
     finally:
@@ -278,8 +298,10 @@ def main():
         return 0
     if args.renew_and_publish and args.source == "poke":
         parser.error("no inbox or presence for a poke-only listener")
-    if __version__ != "0.7.30" or not (args.home / "key").is_file():
-        parser.error("use aamio 0.7.30 and an existing dedicated home")
+    if not supported(__version__):
+        parser.error(f"use aamio 0.7.30 or a later 0.7 release. Installed is {__version__}")
+    if not (args.home / "key").is_file():
+        parser.error("use an existing dedicated home")
     settings = configuration(args.home / "n8n-trigger.json")
     if args.check:
         print("Configuration shape OK. No connection attempted.")

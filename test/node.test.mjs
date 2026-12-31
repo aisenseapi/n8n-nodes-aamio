@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Keys, hex, threadSigningInput, sha256hex } from 'aamio';
 import { createRequire } from 'node:module';
-import { testService, context, node, credential, loadFromCore, aamioCode } from './fixtures.mjs';
+import { testService, context, node, credential, loadFromCore, aamioCode, passing, quick } from './fixtures.mjs';
 
 const poll = req => req.url.includes('/wait/');
 const delivered = req => req.method==='POST' && !req.url.includes('/p/lookup');
@@ -358,9 +358,67 @@ test('cleanup failure is visible, reply is retained, no internal details in outp
   assert.ok(f.hidden(out)&&!serialized.includes(f.requests.at(-1).headers['X-Read']));
   assert.equal(f.requests.filter(delivered).length,1);
 });
-test('n8n item links and continue-on-fail redact raw transport errors',async()=>{
+test('a read that fails for now is made again, and an answer that came meanwhile counts',async t=>{
+  const pauses=quick(t);
+  for(const fault of passing){
+    const f=await testService();
+    let reads=0;
+    f.control.before=async r=>{
+      if(!poll(r)||++reads>2)return;
+      if(reads===2)await f.reply(tagText);
+      return fault();
+    };
+    const out=await f.run();
+    assert.equal(out.status,'answered');assert.equal(out.approved,true);assert.equal(out.replyVerified,true);
+    assert.equal(reads,3);
+    assert.equal(new Set(f.requests.filter(poll).map(r=>r.url.split('/wait/')[0])).size,1);
+    assert.equal(f.requests.filter(delivered).length,1);cleaned(f);
+  }
+  assert.equal(pauses.filter(ms=>ms===2000).length,2*passing.length);
+});
+test('only a network that is still gone when the time is up makes the wait an error',async t=>{
+  quick(t);
+  let elapsed=0;
+  t.mock.method(performance,'now',()=>elapsed);
+  for(const [reads,gone] of [['fail fail fail fail',true],['ok fail fail fail',true],['fail fail ok ok',false],['ok ok ok fail',false]]){
+    const f=await testService(), plan=reads.split(' ');
+    elapsed=0;
+    f.control.before=r=>{
+      if(!poll(r))return;
+      elapsed+=3000;
+      if(plan.shift()==='fail')throw Error('socket hang up');
+    };
+    if(gone)await assert.rejects(f.run({waitSeconds:10}),e=>e.message==='Question sent. Could not reach aamio.at. Check the network and the node timeout.',reads);
+    else{
+      const out=await f.run({waitSeconds:10});
+      assert.equal(out.status,'timeout',reads);assert.equal(out.approved,null);
+    }
+    assert.equal(plan.length,0);
+    assert.equal(f.requests.filter(delivered).length,1);cleaned(f);
+  }
+});
+test('stop during the pause after a failed read is told as a stop and closes the inbox',async()=>{
+  const f=await testService(),controller=new AbortController();
+  f.control.before=r=>{
+    if(!poll(r))return;
+    setTimeout(()=>controller.abort(),20);
+    throw Error('socket hang up');
+  };
+  await assert.rejects(f.run({},{signal:controller.signal}),/Question sent\. Execution cancelled/);
+  assert.equal(f.requests.filter(poll).length,1);cleaned(f);
+});
+test('a long answer arrives whole',async()=>{
+  const f=await testService(), text='Shelf B holds four. '.repeat(1000).trim();
+  f.control.before=async r=>{if(poll(r))await f.reply(tag=>({text:tag+' '+text}));};
+  const out=await f.run({replyType:'text',waitSeconds:10});
+  assert.equal(out.status,'answered');assert.equal(out.reply,text);assert.equal(out.approved,null);cleaned(f);
+});
+test('n8n item links and continue-on-fail redact raw transport errors',async t=>{
+  quick(t);
   const f=await testService();
-  f.control.before=async r=>{if(poll(r))throw Error(JSON.stringify(r)+hex(f.sender.seed)+f.code);};
+  let elapsed=0;
+  t.mock.method(performance,'now',()=>elapsed);
+  f.control.before=async r=>{if(poll(r)){elapsed+=50000;throw Error(JSON.stringify(r)+hex(f.sender.seed)+f.code);}};
   const [out]=await node.execute.call(context(f.creds,[{operation:'ask',message:'Ready?',options:{address:f.recipient.w}},{operation:'identity'}],f.http,{soft:true}));
   assert.deepEqual(out.map(x=>x.pairedItem),[{item:0},{item:1}]);
   assert.equal(out[0].json.status,'error');

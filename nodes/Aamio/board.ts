@@ -1,11 +1,11 @@
-import { boardAdvisedBits, boardDeleteSigningInput, boardSigningInput, canonicalKey, checkMessage, deriveAddress,
+import { boardAdvisedBits, boardDeleteSigningInput, canonicalKey, checkMessage, deriveAddress,
   hashPrefix, isEnvelope, isScopeKey, newId, scopeAddress } from 'aamio';
 import type { StoredMessage } from 'aamio';
 import { NodeOperationError, sleep } from 'n8n-workflow';
 import type { IDataObject, IExecuteFunctions } from 'n8n-workflow';
 import { UserError } from './exchange';
 import type { identity } from './exchange';
-import { Deadline, transport, work } from './model';
+import { Deadline, publish, transport, work } from './model';
 
 const board = 'https://board.aamio.at/';
 const service = 'https://aamio.at/';
@@ -48,7 +48,7 @@ function reply(m: unknown, sender: Sender, w: string, postId: string, cursor: nu
   try {
     if (!checkMessage(w, m as unknown as StoredMessage).verified || !isEnvelope(m.body)) return;
     const clear: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(sender.keys.open(sender.partner, m.body)));
-    if (row(clear) && clear.post === postId && typeof clear.text === 'string' && clear.text.trim() && clear.text.length <= 6000) {
+    if (row(clear) && clear.post === postId && typeof clear.text === 'string' && clear.text.trim()) {
       return clear.text.trim();
     }
   } catch { return; }
@@ -58,7 +58,8 @@ function reply(m: unknown, sender: Sender, w: string, postId: string, cursor: nu
 export async function invite(ctx: IExecuteFunctions, sender: Sender, seconds: number): Promise<IDataObject> {
   if (!int(seconds) || seconds < 10 || seconds > 300) throw new UserError('Choose 10 to 300 whole seconds.');
   const deadline = performance.now() + 1000 * seconds;
-  const { request, check, signal } = transport(ctx, deadline);
+  const net = transport(ctx, deadline);
+  const { request, again, check, signal } = net;
   const { keys, partner } = sender;
   const id = newId(), w = deriveAddress(id), read = { 'X-Read': id };
   const tag = 'poke.' + hashPrefix(partner);
@@ -77,23 +78,21 @@ export async function invite(ctx: IExecuteFunctions, sender: Sender, seconds: nu
         !Array.isArray(t.allow) || t.allow.length !== 1 || t.allow[0] !== '*' ||
         !int(t.created_at) || t.expire_at !== t.created_at + 900) throw new UserError('Could not confirm a signed reply inbox. Nothing was posted.');
     attempted = true;
-    const posted = await request('POST', board, { 'X-Key': keys.public, 'X-Sig': keys.sign(boardSigningInput(keys.public, payload)), ...proof }, payload);
-    const p = posted.data;
-    if (![200,201].includes(posted.status) || !p || !address(p.id) || p.key !== keys.public || p.w !== w ||
-        p.kind !== 'need' || !Array.isArray(p.tags) || !p.tags.includes(tag) || p.scope !== undefined) {
-      if (posted.status >= 400 && posted.status < 500) {
-        attempted = false;
-        throw new UserError('The board refused the invitation.');
-      }
-      return out;
+    const posted = await publish(net, keys, w, tag, payload, proof);
+    if (posted.refused) {
+      attempted = false;
+      throw new UserError('The board refused the invitation.');
     }
-    postId = p.id;
+    if (!posted.id) return out;
+    postId = posted.id;
     out.postId = postId;
     let cursor = 0;
     while (performance.now() < deadline) {
-      const wait = Math.max(1, Math.min(10, Math.floor((deadline - performance.now()) / 1000)));
-      const { status, data } = await request('GET', service + w + '/after/' + cursor + '/wait/' + wait,
-        { ...read, 'X-Limit': '16', 'X-Max-Bytes': '262144' });
+      const { status, data } = await again(() => {
+        const wait = Math.max(1, Math.min(10, Math.floor((deadline - performance.now()) / 1000)));
+        return request('GET', service + w + '/after/' + cursor + '/wait/' + wait,
+          { ...read, 'X-Limit': '16', 'X-Max-Bytes': '262144' });
+      });
       if (status !== 200 || !data || data.exists !== true || data.instance !== t.instance || data.reset || data.too_large ||
           (data.w !== undefined && data.w !== w) || !Array.isArray(data.messages) || !int(data.next) ||
           data.next < cursor || (data.more && data.next === cursor)) return out;

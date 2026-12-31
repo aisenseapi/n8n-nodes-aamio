@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { Aamio, Keys, boardDeleteSigningInput, boardPowDigest, boardSigningInput, hashPrefix,
   powDigest, sha256hex, verify, zeroBits } from 'aamio';
 import { FakeAamio } from './fake-aamio.mjs';
-import { context, desc, loadFromCore, node } from './fixtures.mjs';
+import { context, desc, loadFromCore, node, passing, quick } from './fixtures.mjs';
 
 // Run the actual built (or unpacked) node with the SDK as a separate model peer.
 // Both origins are simulated. The fake board checks the signed bytes and the work.
@@ -301,7 +301,75 @@ test('model recovers a lost board response and a lost send receipt without dupli
   f.clean();
 });
 
-test('model rejects a lost gate, changed door and excess work without a second attempt', async () => {
+// Which wait a read belongs to: the greeting comes first in the inbox, the answer after it.
+const phase = (req, cursor) => req.url.includes('/after/' + cursor + '/wait/');
+
+test('model reads on after a failed read, before and after the question, and never posts or asks twice', async t => {
+  const pauses = quick(t);
+  for (const cursor of [0, 1]) for (const fault of passing) {
+    let reads = 0;
+    const f = await fixture({ before({ req }) { if (phase(req, cursor) && ++reads < 3) return fault(); } });
+    const out = await f.run();
+    assert.equal(out.status, 'answered');
+    assert.equal(out.reply, answer);
+    assert.equal(out.cleanup, 'closed');
+    assert.equal(reads, 3);
+    assert.equal(f.posts.length, 1);
+    assert.equal(f.questions.length, 1);
+    f.clean();
+  }
+  assert.equal(pauses.filter(ms => ms === 2000).length, 2 * 2 * passing.length);
+});
+
+test('model does not call it a timeout when the network is still gone at the end', async t => {
+  quick(t);
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  for (const cursor of [0, 1]) {
+    now = 0;
+    const f = await fixture({ noAnswer: true, before({ req }) {
+      if (!phase(req, cursor)) return;
+      now += 3000;
+      throw Error('injected_private_error');
+    } });
+    if (cursor) {
+      const out = await f.run();
+      assert.equal(out.status, 'unknown');
+      assert.equal(out.questionSent, true);
+    } else await assert.rejects(f.run(), /Could not confirm the aamio exchange/);
+    assert.equal(f.questions.length, cursor);
+    f.clean();
+  }
+});
+
+test('model asks a busy door for its gate again, four times at most', async t => {
+  quick(t);
+  for (const [failures, asked] of [[3, 1], [4, 0]]) {
+    let gates = 0;
+    const f = await fixture({ before({ req, door }) {
+      if (req.url === host + door.w + '/gate' && ++gates <= failures) return ok({}, 503);
+    } });
+    if (asked) assert.equal((await f.run()).reply, answer);
+    else await assert.rejects(f.run(), /Could not confirm the aamio exchange/);
+    assert.equal(gates, 4);
+    assert.equal(f.questions.length, asked);
+    f.clean();
+  }
+});
+
+test('model says when the board refused the invitation, and takes a long answer whole', async () => {
+  const refused = await fixture({ before({ req }) { if (req.url === board && req.method === 'POST') return ok({}, 429); } });
+  await assert.rejects(refused.run(), /The board refused the invitation\. No question was sent\./);
+  assert.ok(!refused.requests.some(r => r.url === board + 'find'));
+  refused.clean();
+  const text = 'Bodø ligger lengst sør. '.repeat(800).trim();
+  const long = await fixture({ answer: text });
+  assert.equal((await long.run()).reply, text);
+  long.clean();
+});
+
+test('model rejects a lost gate, changed door and excess work without a second attempt', async t => {
+  quick(t);
   for (const stop of ['gate', 'missingInstance', 'heavy', 'replaced', 'refused']) {
     const f = await fixture({
       before({ req, door }) {

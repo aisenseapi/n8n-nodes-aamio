@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { boardAdvisedBits, boardDeleteSigningInput, boardPowDigest, boardSigningInput, checkMessage,
   deriveAddress, gatePlan, hashPrefix, isEnvelope, newId, powDigest, sha256hex, threadSigningInput, zeroBits } from 'aamio';
-import type { StoredMessage } from 'aamio';
+import type { Keys, StoredMessage } from 'aamio';
 import { sleep } from 'n8n-workflow';
 import type { IDataObject, IExecuteFunctions, IHttpRequestOptions } from 'n8n-workflow';
 import { identity, UserError } from './exchange';
@@ -69,10 +69,42 @@ export function transport(ctx: IExecuteFunctions, deadline: number) {
     const header = (name: string): unknown => res?.headers?.[name.toLowerCase()] ?? res?.headers?.[name];
     return { status, data, header };
   }
-  return { check, request, signal };
+  // Makes a read again while it fails for now: no answer, too many requests, a server error or a page that is not JSON.
+  // What is already out stays out meanwhile, so a wait ends when the time is up and not before.
+  async function again(read: () => ReturnType<typeof request>, tries = Infinity) {
+    let failed = false;
+    try {
+      while (true) {
+        const answer = await read();
+        const { status, data } = answer;
+        failed = !status || status === 429 || status >= 500 || (status === 200 && !data);
+        if (!failed || tries-- < 1) return answer;
+        await sleep(Math.min(2000, Math.max(0, deadline - performance.now())), signal);
+      }
+    } catch (error) {
+      throw failed && error instanceof Deadline ? unavailable() : error;
+    }
+  }
+  return { check, request, again, signal };
+}
+type Net = ReturnType<typeof transport>;
+
+// Posts one public invitation. When the answer is lost, the board is asked if it has it. It is never posted twice.
+export async function publish({ request, again }: Net, keys: Keys, w: string, tag: string, body: string, proof: Record<string, string>) {
+  const ours = (p: unknown): p is Row & { id: string } => row(p) && address(p.id)
+    && p.kind === 'need' && p.key === keys.public && p.w === w && Array.isArray(p.tags) &&
+    p.tags.length === 1 && p.tags[0] === tag && p.scope === undefined;
+  const { status, data } = await request('POST', board, {
+    'X-Key': keys.public, 'X-Sig': keys.sign(boardSigningInput(keys.public, body)), ...proof,
+  }, body);
+  if ((status === 200 || status === 201) && ours(data)) return { id: data.id, refused: false };
+  if (status >= 400 && status < 500) return { id: '', refused: true };
+  const found = await again(() => request('POST', board + 'find', {}, JSON.stringify({ key: keys.public, tags: [tag] })), 3);
+  const matches = found.status === 200 && Array.isArray(found.data?.posts) ? found.data.posts.filter(ours) : [];
+  return { id: matches.length === 1 ? matches[0].id : '', refused: false };
 }
 
-async function resolvePartner({ request }: ReturnType<typeof transport>, { mode, partner }: Settings) {
+async function resolvePartner({ request }: Net, { mode, partner }: Settings) {
   let value: unknown = partner.trim();
   if (mode === 'default') {
     if (value) throw new UserError('Clear the custom partner or select your own bot.');
@@ -115,7 +147,7 @@ export async function askModel(ctx: IExecuteFunctions, options: Settings): Promi
   }
   const deadline = performance.now() + seconds * 1000;
   const net = transport(ctx, deadline);
-  const { request, check, signal } = net;
+  const { request, again, check, signal } = net;
   const sender = await resolvePartner(net, options).catch(error => {
     if (error instanceof UserError) throw error;
     throw unavailable();
@@ -148,28 +180,19 @@ export async function askModel(ctx: IExecuteFunctions, options: Settings): Promi
         thread.gate.require.pow.bits !== 16 || thread.gate.require.per_key !== 20) throw unavailable();
     const instance = thread.instance;
     posting = true;
-    const posted = await request('POST', board, {
-      'X-Key': keys.public, 'X-Sig': keys.sign(boardSigningInput(keys.public, poke)), ...proof,
-    }, poke);
-    const ours = (p: unknown): p is Row & { id: string } => row(p) && address(p.id)
-      && p.kind === 'need' && p.key === keys.public && p.w === w && Array.isArray(p.tags) &&
-      p.tags.length === 1 && p.tags[0] === tag && p.scope === undefined;
-    if (posted.status === 200 || posted.status === 201) {
-      if (ours(posted.data)) postId = posted.data.id;
-    } else if (posted.status === 0 || posted.status >= 500) {
-      // One read-only recovery after an ambiguous POST. Never create a second poke.
-      const found = await request('POST', board + 'find', {}, JSON.stringify({ key: keys.public, tags: [tag] }));
-      const matches = found.status === 200 && Array.isArray(found.data?.posts) ? found.data.posts.filter(ours) : [];
-      if (matches.length === 1) postId = matches[0].id;
-    }
+    const posted = await publish(net, keys, w, tag, poke, proof);
+    if (posted.refused) throw new UserError('The board refused the invitation. No question was sent.');
+    postId = posted.id;
     if (!postId) throw new UserError('Could not confirm the invitation. No question was sent. An invitation may remain for ten minutes.');
 
     async function listen(wanted: (body: Row, spec: Row) => boolean) {
       while (true) {
         check();
-        const wait = Math.max(1, Math.min(10, Math.floor((deadline - performance.now()) / 1000)));
-        const { data, status } = await request('GET', service + w + '/after/' + cursor + '/wait/' + wait, {
-          ...read, 'X-Limit': '16', 'X-Max-Bytes': '262144',
+        const { data, status } = await again(() => {
+          const wait = Math.max(1, Math.min(10, Math.floor((deadline - performance.now()) / 1000)));
+          return request('GET', service + w + '/after/' + cursor + '/wait/' + wait, {
+            ...read, 'X-Limit': '16', 'X-Max-Bytes': '262144',
+          });
         });
         if (status !== 200 || !data || data.exists !== true || data.instance !== instance ||
             data.reset || data.too_large || (data.w !== undefined && data.w !== w) || !Array.isArray(data.messages) ||
@@ -191,7 +214,7 @@ export async function askModel(ctx: IExecuteFunctions, options: Settings): Promi
     const hello = await listen((body, spec) => spec.kind === 'hello' && body.post === postId && address(body.reply_to));
     const door = hello.body.reply_to;
     if (!address(door) || door === w) throw unavailable();
-    const gate = await request('GET', service + door + '/gate');
+    const gate = await again(() => request('GET', service + door + '/gate'), 3);
     if (gate.status !== 200 || !gate.data) throw unavailable();
     const life = gate.header('X-Seconds-Left'), expected = gate.header('X-Instance');
     if (!integer(Number(life)) || Number(life) <= 1 || typeof expected !== 'string' ||
@@ -221,8 +244,7 @@ export async function askModel(ctx: IExecuteFunctions, options: Settings): Promi
     if (delivered.status === 201 && delivered.data?.sha256 === hash && delivered.data.verified === true) sent = true;
     // A missing delivery receipt does not rule out a verified reply. Never submit again.
     const answer = await listen((body, spec) => spec.id === requestId && body.re === hash &&
-      (spec.kind === 'answer' || spec.kind === 'error') && typeof body.text === 'string' &&
-      body.text.length <= 5600 && !!body.text.trim());
+      (spec.kind === 'answer' || spec.kind === 'error') && typeof body.text === 'string' && !!body.text.trim());
     sent = true;
     result.replyVerified = true;
     result.status = answer.spec.kind === 'answer' ? 'answered' : 'model_error';

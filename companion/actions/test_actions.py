@@ -1,13 +1,15 @@
 """Offline policy, replay and HTTP contract tests. Python standard library only."""
-from contextlib import closing
+from contextlib import closing, redirect_stderr, redirect_stdout
 import hashlib
 from http.client import HTTPConnection
+import io
 import json
 import os
 from pathlib import Path
 import secrets
 import tempfile
 from threading import Thread
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -133,6 +135,43 @@ class Actions(unittest.TestCase):
             work.assert_called_once()
         with patch.object(actions, "guide_result", return_value=("expired", {})):
             self.assertEqual(post('{"action":"guide"}')[0], 409)
+
+    def test_later_releases_of_a_series_and_nothing_else(self):
+        for name, good, bad in (("aamio", ("0.7.30", "0.7.31", "0.7.100"), ("0.7.29", "0.8.0", "0.7.31rc1", "1.7.30", "0.7")),
+                                ("aamio_files", ("0.5.2", "0.5.10"), ("0.5.1", "0.6.0", "0.5.3a1", "0.7.30"))):
+            for version in good + bad:
+                with self.subTest(name=name, version=version), \
+                        patch.dict("sys.modules", {name: SimpleNamespace(__version__=version)}):
+                    if version in good:
+                        actions.installed(name)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Installed is " + version):
+                            actions.installed(name)
+
+    def test_wrong_or_missing_release_stops_before_a_slot_is_spent(self):
+        def run(*args, **modules):
+            fake = {name: version and SimpleNamespace(__version__=version) for name, version in modules.items()}
+            with patch.dict("sys.modules", fake), patch.object(actions.sys, "argv", ["actions.py", str(self.root), *args]), \
+                    patch.object(actions, "send_or_receive", return_value="peer_saved"), \
+                    patch.object(actions, "guide_result", return_value=("verified", {})), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as said:
+                try:
+                    return actions.main(), said.getvalue()
+                except SystemExit as stopped:
+                    return stopped.code, said.getvalue()
+        for versions, found in ((dict(aamio="0.8.0", aamio_files="0.5.2"), "Installed is 0.8.0"), (dict(aamio=None, aamio_files="0.5.2"), "not installed"),
+                                (dict(aamio="0.7.30", aamio_files="0.5.1"), "Installed is 0.5.1"),
+                                (dict(aamio="0.7.30", aamio_files=None), "not installed")):
+            for args in (("send", "r1"), ("serve",)):
+                code, said = run(*args, **versions)
+                self.assertEqual(code, 2)
+                self.assertIn(found, said)
+        self.assertFalse((self.root / "ledger.sqlite3").exists())
+        self.assertEqual(run("guide", aamio="0.7.31", aamio_files=None)[0], 0)
+        self.assertEqual(run("send", "r1", aamio="0.7.31", aamio_files="0.5.3")[0], 0)
+        # A server without file slots only checks the guide, so it gets as far as asking for its secret.
+        (self.root / "policy.json").unlink()
+        self.assertIn("AAMIO_N8N_TOKEN", run("serve", aamio="0.7.31", aamio_files=None)[1])
 
     def test_workflow_template(self):
         template = json.loads(Path(__file__).with_name("local-actions.json").read_text(encoding="utf8"))
