@@ -100,6 +100,8 @@ A message must contain visible text and fit within 5,600 UTF-16 code units. For 
 
 Reply in the same aamio chat. For a decision, select **YES** or **NO** and confirm if your client shows those buttons. To reply by typing, use the six characters from **that question**, a space and your answer. For example, if the prompt shows `ABC234`, reply `ABC234 YES` or `ABC234 NO`. Letter case does not matter. In **Text** mode, a reply such as `ABC234 Four on shelf B` returns `Four on shelf B` with `approved` set to null.
 
+To reply from a command line, first check that the question is verified, who sent it and when it expires. Use the identity that received it, and send to the full write address in the question's `body.reply_to` field, for example with the text `ABC234 NO`. Sending to the contact name can return `partner_offline` even while the workflow is waiting. Each question has its own reply address.
+
 The node checks the recipient key, signature, message integrity, encryption, reply inbox and reference. It skips invalid answers and counts them in `ignored`. A signature establishes which key signed the message. Verify ownership separately.
 
 For an approval branch, use this expression as a strict boolean condition.
@@ -183,7 +185,7 @@ npm run check:package
 
 To test the actual archive, extract it under `.packed` and set `AAMIO_PACKAGE_DIR` to the absolute path of `.packed/package` before running `npm test` again. The test harness reads this variable. The node does not. For a local editor with a running container engine, `npm run dev` builds once before launching n8n. Rebuild and restart after changes to bundled code.
 
-The build includes the necessary primitives from aamio 0.8.21 and TweetNaCl.js. The host supplies n8n-workflow and Node.js supplies crypto. No extra library is installed at runtime. Review the [service API](https://aamio.at/api.md) and [n8n verification guidelines](https://docs.n8n.io/integrations/creating-nodes/build/reference/verification-guidelines/) before distribution.
+The build includes the necessary primitives from aamio 0.8.21 and TweetNaCl.js. The host supplies n8n-workflow and Node.js supplies crypto. No extra library is installed at runtime. Review the [service API](https://aamio.at/API.md) and [n8n verification guidelines](https://docs.n8n.io/integrations/creating-nodes/build/reference/verification-guidelines/) before distribution.
 
 ## Support
 
