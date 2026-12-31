@@ -108,7 +108,8 @@ async function resolvePartner({ request }: Net, { mode, partner }: Settings) {
   let value: unknown = partner.trim();
   if (mode === 'default') {
     if (value) throw new UserError('Clear the custom partner or select your own bot.');
-    const alias = await request('HEAD', service + 'ask');
+    // A request that accepts JSON gets no redirect from this address.
+    const alias = await request('HEAD', service + 'ask', { Accept: '*/*' });
     value = alias.status === 302 ? alias.header('Location') : null;
     if (typeof value !== 'string' || !link.test(value)) {
       throw new UserError('Could not verify the public model link. No invitation was posted.');

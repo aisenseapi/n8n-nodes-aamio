@@ -33,7 +33,10 @@ async function fixture(options = {}) {
     const { url, headers, body, method } = req;
     const early = await options.before?.({ req, fake, controller, door, posts });
     if (early) return early;
-    if (url === host + 'ask') return ok(null, 302, { location: options.location ?? link });
+    // As aamio.at does it: an empty 200 to a HEAD that accepts JSON, and the redirect to every other HEAD.
+    if (url === host + 'ask') return headers.Accept.includes('application/json')
+      ? { statusCode: 200, headers: { 'content-type': 'application/json; charset=utf-8' }, body: '' }
+      : ok(null, 302, { location: options.location ?? link });
     if (url === board + '.well-known/aamio-board.json') return ok({ work: { advise_bits: proof } });
     if (url === board && method === 'POST') {
       const key = headers['X-Key'];
@@ -180,9 +183,10 @@ test('real n8n-core HTTP helper returns HEAD 302 and the intact fragment without
   const fragment = '#key=' + Keys.generate().public;
   const location = '/must-not-follow' + fragment;
   const server = createServer((req, res) => {
-    seen.push([req.method, req.url]);
-    if (req.url === '/ask') res.writeHead(302, { Location: location });
-    else res.writeHead(418);
+    seen.push([req.method, req.url, req.headers.accept]);
+    if (req.url !== '/ask') res.writeHead(418);
+    else if (req.headers.accept.includes('application/json')) res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    else res.writeHead(302, { Location: location });
     res.end();
   });
   server.listen(0, '127.0.0.1');
@@ -201,7 +205,7 @@ test('real n8n-core HTTP helper returns HEAD 302 and the intact fragment without
     },
   });
   await assert.rejects(f.run());
-  assert.deepEqual(seen, [['HEAD', '/ask']]);
+  assert.deepEqual(seen, [['HEAD', '/ask', '*/*']]);
   assert.equal(result.statusCode, 302);
   assert.equal(result.headers.location, location);
   assert.equal(f.requests.length, 1);
