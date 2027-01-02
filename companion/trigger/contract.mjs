@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 
-const root = process.argv[2] || resolve(import.meta.dirname, '../../source');
+const root = process.argv[2];
 const { AamioTrigger } = createRequire(import.meta.url)(resolve(root, 'dist/nodes/Aamio/AamioTrigger.node.js'));
 const trigger = new AamioTrigger();
 const token = randomBytes(32).toString('base64url');

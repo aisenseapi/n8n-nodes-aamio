@@ -1,0 +1,99 @@
+{
+  "name": "aamio • Receive expected file · Custom",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "3aa77849-8532-421f-94dd-629ce8d80ee7",
+      "name": "Manual check",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8734/v1/actions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "{\"action\":\"receive\",\"slot\":\"field-002\",\"mode\":\"custom\"}",
+        "options": {
+          "timeout": 420000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "db9c0473-41ff-4df7-8fc7-ed609c71f2f2",
+      "name": "Receive expected file",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        200
+      ],
+      "notesInFlow": true,
+      "notes": "Choose the Header Auth credential with the token of the local service. Keep Retry On Fail off.",
+      "retryOnFail": false
+    },
+    {
+      "name": "Check fresh receipt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        580,
+        200
+      ],
+      "id": "b31c0dea-ab53-4d1f-8ff3-4bf504ea8001",
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "function project(request, result) {\n  const object = a => !!a && typeof a === 'object' && !Array.isArray(a);\n  const fields = (a, keys) => object(a) && Object.keys(a).sort().join(',') === keys.split(' ').sort().join(',');\n  const valid = (s, re) => typeof s === 'string' && !/[\\r\\n]/.test(s) && re.test(s);\n  const alias = s => valid(s,/^[a-z][a-z0-9-]{0,47}$/);\n  const reject = status => ({usable:false, approved:null, status});\n  const op = request.action;\n  if (!object(result) || result.action !== op) return reject('invalid');\n  if (result.ok !== true) return reject(result.ok === false && ['timeout','model_error','unknown','busy',\n    'refused','not_permitted','slot_conflict','destination_occupied','declined','channel_ended',\n    'partner_unavailable','channel_unavailable','error','invalid_request'].includes(result.status) ? result.status : 'invalid');\n  const output = {usable:true, status:result.status, approved:null};\n  const base='action ok status ';\n  switch(op) {\n    case 'send':\n    case 'receive': {\n      const extended=Object.hasOwn(request,'mode');\n      const {mode,route,cleanup}=result;\n      if (!fields(request,extended?'action slot mode':'action slot') ||\n        !fields(result,base+'slot replayed'+(extended?' mode route cleanup':'')) ||\n        !alias(request.slot) || result.slot !== request.slot ||\n        result.status !== (op === 'send' ? 'peer_saved' : 'saved_local')) break;\n      if (extended) {\n        if (!['auto','custom'].includes(request.mode) || mode!==request.mode) break;\n        if (route==='direct') {\n          if (cleanup!=='none') break;\n        } else {\n          if (mode==='auto' ? route!=='aisense' : !['custom','webdav','folder'].includes(route)) break;\n          if (op==='receive' ? cleanup!=='sender' : ['webdav','folder'].includes(route)\n            ? cleanup!=='manual' : !['deleted','unconfirmed'].includes(cleanup)) break;\n        }\n      }\n      if (result.replayed === true) return reject('replayed');\n      if (result.replayed === false) return {...output, slot:result.slot,...(extended?{mode,route,cleanup}:{})};\n      break;\n    }\n    case 'model':\n    case 'poke':\n      if (result.replyVerified !== true || result.approved !== null) break;\n      if (op === 'poke' && request.allow_public === true && alias(request.contact) &&\n        fields(result,base+'replyVerified approved') && result.status === 'contacted') return output;\n      if (op === 'model' && alias(request.bot) && request.allow_question === true &&\n        fields(result,base+'replyVerified approved reply') && result.status === 'answered' &&\n        typeof result.reply === 'string' && result.reply.trim() && result.reply.length <= 8192) {\n        return {...output, reply:result.reply};\n      }\n      break;\n    case 'scope':\n    case 'board': {\n      if (!fields(result,base+'posts') || result.status !== 'found' || !Array.isArray(result.posts) || result.posts.length > 20) break;\n      const ids = new Set();\n      for (const p of result.posts) {\n        if (!fields(p,'id title key expires') || !valid(p.id,/^[a-z2-7]{20}$/) || ids.has(p.id) ||\n          !valid(p.key,/^[a-zA-Z0-9_-]{42}[AEIMQUYcgkosw048]$/) || !Number.isSafeInteger(p.expires) ||\n          p.expires <= Date.now()/1000 || typeof p.title !== 'string' || !p.title.trim() ||\n          p.title.length > 200 || /[\\p{Cc}\\p{Cf}]/u.test(p.title)) return reject('invalid');\n        ids.add(p.id);\n      }\n      return {...output, posts:result.posts};\n    }\n    case 'next': {\n      if (result.status === 'empty') return reject('empty');\n      const e=result.event;\n      if (!fields(result,base+'event') || result.status !== 'event' ||\n        !fields(e,'kind version event_id verified sender_prefix') || e.version !== 1 ||\n        !valid(e.event_id,/^[a-f0-9]{64}$/) || !valid(e.sender_prefix,/^[a-f0-9]{8}$/) ||\n        !['message','poke'].includes(e.kind) || e.verified !== (e.kind === 'message')) break;\n      return {...output, event:e};\n    }\n  }\n  return reject('invalid');\n}\nreturn {json:project({\"action\":\"receive\",\"slot\":\"field-002\",\"mode\":\"custom\"}, $json)};"
+      }
+    },
+    {
+      "name": "Local operator setup",
+      "id": "93375253-4aba-49d1-943a-532238d5da33",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ],
+      "parameters": {
+        "width": 750,
+        "height": 400,
+        "content": "# Receive expected file\nCustom. Files up to 16 KiB go directly, and up to 16 MiB as an encrypted copy in the storage that the slot names. Both ends must allow it.\n\nNeeds [aamio-automation](https://pypi.org/project/aamio-automation/) on the machine n8n runs on, with the slot `field-002` approved in its `policy.json`. Give Receive expected file a Header Auth credential with the name `Authorization` and the value `Bearer TOKEN`, where TOKEN is the one in its `access.json`. Then connect Manual check to it.\n\nStart this before the sender. There are then two minutes to start the other end.\n\nGo on only when `usable` is `true`: the file was saved now, and not in an earlier run. `refused` most often means that nobody was at the other end, and the slot can be run again. On `unknown`, ask the other end before anything is sent again.\n\n`cleanup` says what became of the encrypted copy. After a lost answer it may remain."
+      }
+    }
+  ],
+  "active": false,
+  "connections": {
+    "Receive expected file": {
+      "main": [
+        [
+          {
+            "node": "Check fresh receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -143,7 +143,7 @@ Use the text only when `status === 'answered'` and `replyVerified === true`. Ver
 
 ## Receive an event
 
-Import [Route a field event](examples/field-trigger.json). Choose **aamio Trigger** and configure a dedicated **Aamio Trigger API** credential. Generate a new random token locally with at least 32 random bytes encoded as base64url. The credential test only checks format. Save it in the credential and the [local listener](companion/trigger/README.md) outside your workflow. This listener is a separate Python program from the source repository. It is not installed by npm. A reachable HTTPS endpoint is required when n8n is on another machine.
+Import [Route a field event](examples/field-trigger.json). Choose **aamio Trigger** and configure a dedicated **Aamio Trigger API** credential. Generate a new random token locally with at least 32 random bytes encoded as base64url. The credential test only checks format. Save it in the credential and in the settings of the [local listener](companion/trigger/README.md), outside your workflow. The listener is part of [aamio-automation](https://pypi.org/project/aamio-automation/), a Python program you run on a machine of your own. npm does not install it. A reachable HTTPS endpoint is required when n8n is on another machine.
 
 1. Set the listener allowlist to full sender keys. Keep the inbox private unless you explicitly choose renewal with presence. The listener can also listen only for pokes.
 2. Start listening for a test event in n8n. Use the temporary test URL with a disposable listener home. Check one known event. Activate the workflow and configure its production URL for normal use.
@@ -152,9 +152,9 @@ Import [Route a field event](examples/field-trigger.json). Choose **aamio Trigge
 
 The listener uses SSE for pokes with a fallback and long polling for the primary inbox. It forwards only event metadata. It leaves the normal read cursor untouched. Both branches of the example end with no side effects. No persistent SSE connection runs inside n8n.
 
-## Local files and guide verification
+## Approved files
 
-An optional [local service](companion/actions/README.md) and a [manual example](companion/actions/local-actions.json) support self-hosted workers on the same loopback network. A local operator approves file slots with exact paths, parties and hashes. Direct transfer is limited to 16 KiB. The example connects only the guide check. This service is separate from the npm package and unavailable directly from n8n Cloud.
+An n8n you host yourself can send one approved file to one contact, or receive one, with nodes it already has. [Six templates](companion/actions/README.md) ask [aamio-automation](https://pypi.org/project/aamio-automation/), a local service on the same machine. The workflow names a slot, and never a file, a contact or a path. Up to 16 KiB goes directly, and up to 16 MiB as an encrypted copy in a storage that both ends have allowed. npm does not install the service, and n8n Cloud cannot reach it.
 
 ## Operational limits
 

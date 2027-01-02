@@ -1,13 +1,17 @@
-"""The synthetic sender for contract.mjs. Only accepts numeric HTTP loopback."""
+"""The listener of aamio-automation against the trigger. Started by contract.mjs, and takes a loopback address only.
+
+AAMIO_AUTOMATION_TESTS is programs/automation/tests in a checkout of aamio-python, of the version that is installed."""
 import json
+import os
 import sys
 import unittest
 
-import test_trigger
-import trigger
+sys.path.insert(0, os.environ["AAMIO_AUTOMATION_TESTS"])
+import test_listener
+from aamio_automation import listener
 
 
-class Contract(test_trigger.TriggerTests):
+class Contract(test_listener.Listener):
     details = None
 
     def runTest(self):
@@ -25,9 +29,9 @@ class Contract(test_trigger.TriggerTests):
         self.sensitive = [self.sender.public, self.rt.keys.public, self.channel.w, self.channel.read_key,
                           msg["body"], "private body", details["token"]]
         event = dict(version=1, kind="message", sender_prefix="0"*8, event_id="f"*64, verified=True)
-        self.assertEqual(trigger.post(self.ev.parts, self.token, event), "refused")
+        self.assertEqual(listener.post(self.ev.parts, self.token, event), "refused")
         for changes in (dict(kind="poke"), dict(approved=True)):
-            self.assertEqual(trigger.post(self.ev.parts, self.ev.token, dict(event, **changes)), "refused")
+            self.assertEqual(listener.post(self.ev.parts, self.ev.token, dict(event, **changes)), "refused")
 
 
 if __name__ == "__main__":
